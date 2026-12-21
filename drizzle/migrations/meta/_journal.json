@@ -15,6 +15,13 @@
       "when": 1797870583542,
       "tag": "0001_cotacoes_envio_automatico",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797872847292,
+      "tag": "0002_fornecedores_internet",
+      "breakpoints": true
     }
   ]
 }

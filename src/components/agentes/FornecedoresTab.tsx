@@ -337,8 +337,8 @@ function Detalhe({ data, opportunity: o }: { data: AgentData; opportunity: Oppor
             <Button size="sm" variant="secondary" onClick={cotarAgora} disabled={cotando}>
               {cotando ? <Loader2 className="size-4 animate-spin" /> : <Zap className="size-4" />}
               {wa?.configurado && o.triagem_ia === "verde"
-                ? "Cotar e enviar agora"
-                : "Escolher fornecedores automaticamente"}
+                ? "Buscar fornecedores e enviar agora"
+                : "Buscar fornecedores e preparar mensagens"}
             </Button>
             <Button size="sm" onClick={preparar} disabled={!marcados.size}>
               <Wand2 className="size-4" /> Preparar mensagens ({marcados.size})
@@ -423,8 +423,8 @@ function Detalhe({ data, opportunity: o }: { data: AgentData; opportunity: Oppor
         )}
         {o.triagem_ia === "verde" && wa && !wa.configurado && (
           <p className="text-sm text-warning">
-            Envio automático desligado: a API do WhatsApp Business ainda não foi configurada. Até lá, envie pelo botão de
-            cada mensagem.
+            Envio automático desligado: a API do WhatsApp Business ainda não foi configurada. Até
+            lá, envie pelo botão de cada mensagem.
           </p>
         )}
         <p className="text-xs text-muted-foreground">
@@ -449,6 +449,11 @@ function Detalhe({ data, opportunity: o }: { data: AgentData; opportunity: Oppor
                       <span className="ml-2 text-xs text-muted-foreground">
                         enviada {dateTimeBR(c.enviada_em)}
                       </span>
+                    )}
+                    {s?.origem === "internet" && (
+                      <Badge variant="outline" className="ml-2">
+                        achado na internet
+                      </Badge>
                     )}
                     {c.envio_automatico && (
                       <Badge variant="secondary" className="ml-2">

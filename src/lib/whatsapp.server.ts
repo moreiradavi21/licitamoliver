@@ -53,3 +53,40 @@ export async function enviarTemplate(cfg: WhatsappConfig, to: string, params: st
   }
   return json.messages[0].id;
 }
+
+/** Baixa um arquivo recebido (PDF, imagem, planilha…) pelo id da mídia. */
+export async function baixarMidia(cfg: WhatsappConfig, mediaId: string) {
+  const isMeta = cfg.provider !== "360dialog";
+  const headers: Record<string, string> = isMeta
+    ? { Authorization: `Bearer ${cfg.token}` }
+    : { "D360-API-KEY": cfg.token };
+  const infoUrl = isMeta
+    ? `https://graph.facebook.com/${GRAPH_VERSION}/${mediaId}`
+    : `https://waba-v2.360dialog.io/${mediaId}`;
+  const info = (await (await fetch(infoUrl, { headers })).json()) as {
+    url?: string;
+    mime_type?: string;
+  };
+  if (!info.url) throw new Error("WhatsApp: mídia sem endereço de download");
+  // Na 360dialog o download passa pelo próprio host deles.
+  const url = isMeta
+    ? info.url
+    : info.url.replace("https://lookaside.fbsbx.com", "https://waba-v2.360dialog.io");
+  const response = await fetch(url, { headers });
+  if (!response.ok) throw new Error(`WhatsApp: falha ao baixar mídia (${response.status})`);
+  return {
+    bytes: new Uint8Array(await response.arrayBuffer()),
+    mime: info.mime_type ?? response.headers.get("content-type") ?? "",
+  };
+}
+
+/** Confere a assinatura X-Hub-Signature-256 do webhook da Meta (se WHATSAPP_APP_SECRET estiver definido). */
+export async function assinaturaValida(body: string, header: string | null) {
+  const secret = process.env["WHATSAPP_APP_SECRET"];
+  if (!secret) return true;
+  if (!header?.startsWith("sha256=")) return false;
+  const { createHmac, timingSafeEqual } = await import("node:crypto");
+  const esperado = createHmac("sha256", secret).update(body, "utf8").digest();
+  const recebido = Buffer.from(header.slice(7), "hex");
+  return recebido.length === esperado.length && timingSafeEqual(recebido, esperado);
+}
