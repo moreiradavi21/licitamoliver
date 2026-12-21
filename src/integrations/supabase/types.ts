@@ -14,6 +14,240 @@ export type Database = {
   }
   public: {
     Tables: {
+      agente_eventos: {
+        Row: {
+          acao: string
+          agente: string
+          created_at: string
+          descricao: string
+          detalhes: Json
+          id: string
+          opportunity_id: string | null
+          user_id: string
+        }
+        Insert: {
+          acao: string
+          agente: string
+          created_at?: string
+          descricao?: string
+          detalhes?: Json
+          id?: string
+          opportunity_id?: string | null
+          user_id: string
+        }
+        Update: {
+          acao?: string
+          agente?: string
+          created_at?: string
+          descricao?: string
+          detalhes?: Json
+          id?: string
+          opportunity_id?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      cotacao_itens: {
+        Row: {
+          cotacao_id: string
+          created_at: string
+          id: string
+          marca_modelo: string | null
+          opportunity_item_id: string
+          preco_unitario: number
+          user_id: string
+        }
+        Insert: {
+          cotacao_id: string
+          created_at?: string
+          id?: string
+          marca_modelo?: string | null
+          opportunity_item_id: string
+          preco_unitario: number
+          user_id: string
+        }
+        Update: {
+          cotacao_id?: string
+          created_at?: string
+          id?: string
+          marca_modelo?: string | null
+          opportunity_item_id?: string
+          preco_unitario?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
+      cotacoes: {
+        Row: {
+          canal: string
+          created_at: string
+          enviada_em: string | null
+          frete: number
+          id: string
+          mensagem: string
+          observacoes: string | null
+          opportunity_id: string
+          prazo_entrega_dias: number | null
+          respondida_em: string | null
+          status: string
+          supplier_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          canal?: string
+          created_at?: string
+          enviada_em?: string | null
+          frete?: number
+          id?: string
+          mensagem?: string
+          observacoes?: string | null
+          opportunity_id: string
+          prazo_entrega_dias?: number | null
+          respondida_em?: string | null
+          status?: string
+          supplier_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          canal?: string
+          created_at?: string
+          enviada_em?: string | null
+          frete?: number
+          id?: string
+          mensagem?: string
+          observacoes?: string | null
+          opportunity_id?: string
+          prazo_entrega_dias?: number | null
+          respondida_em?: string | null
+          status?: string
+          supplier_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      radar_buscas: {
+        Row: {
+          ativo: boolean
+          created_at: string
+          id: string
+          nicho_id: string | null
+          nome: string
+          termos: string[]
+          ufs: string[]
+          ultima_execucao: string | null
+          updated_at: string
+          user_id: string
+          valor_maximo: number | null
+          valor_minimo: number | null
+        }
+        Insert: {
+          ativo?: boolean
+          created_at?: string
+          id?: string
+          nicho_id?: string | null
+          nome: string
+          termos?: string[]
+          ufs?: string[]
+          ultima_execucao?: string | null
+          updated_at?: string
+          user_id: string
+          valor_maximo?: number | null
+          valor_minimo?: number | null
+        }
+        Update: {
+          ativo?: boolean
+          created_at?: string
+          id?: string
+          nicho_id?: string | null
+          nome?: string
+          termos?: string[]
+          ufs?: string[]
+          ultima_execucao?: string | null
+          updated_at?: string
+          user_id?: string
+          valor_maximo?: number | null
+          valor_minimo?: number | null
+        }
+        Relationships: []
+      }
+      radar_resultados: {
+        Row: {
+          ano: number
+          busca_id: string | null
+          created_at: string
+          data_fim_propostas: string | null
+          data_publicacao: string | null
+          id: string
+          link_sistema: string | null
+          municipio: string | null
+          numero_controle_pncp: string
+          objeto: string | null
+          opportunity_id: string | null
+          orgao_cnpj: string
+          orgao_nome: string | null
+          sequencial: number
+          status: string
+          termo_encontrado: string | null
+          titulo: string | null
+          uf: string | null
+          unidade_nome: string | null
+          updated_at: string
+          user_id: string
+          valor_estimado: number | null
+        }
+        Insert: {
+          ano: number
+          busca_id?: string | null
+          created_at?: string
+          data_fim_propostas?: string | null
+          data_publicacao?: string | null
+          id?: string
+          link_sistema?: string | null
+          municipio?: string | null
+          numero_controle_pncp: string
+          objeto?: string | null
+          opportunity_id?: string | null
+          orgao_cnpj: string
+          orgao_nome?: string | null
+          sequencial: number
+          status?: string
+          termo_encontrado?: string | null
+          titulo?: string | null
+          uf?: string | null
+          unidade_nome?: string | null
+          updated_at?: string
+          user_id: string
+          valor_estimado?: number | null
+        }
+        Update: {
+          ano?: number
+          busca_id?: string | null
+          created_at?: string
+          data_fim_propostas?: string | null
+          data_publicacao?: string | null
+          id?: string
+          link_sistema?: string | null
+          municipio?: string | null
+          numero_controle_pncp?: string
+          objeto?: string | null
+          opportunity_id?: string | null
+          orgao_cnpj?: string
+          orgao_nome?: string | null
+          sequencial?: number
+          status?: string
+          termo_encontrado?: string | null
+          titulo?: string | null
+          uf?: string | null
+          unidade_nome?: string | null
+          updated_at?: string
+          user_id?: string
+          valor_estimado?: number | null
+        }
+        Relationships: []
+      }
       document_analyses: {
         Row: {
           attention: Json
@@ -304,6 +538,10 @@ export type Database = {
       }
       opportunities: {
         Row: {
+          origem: string
+          pncp_id: string | null
+          triagem_ia: string | null
+          triagem_motivo: string | null
           agency: string | null
           archived_at: string | null
           classification: string
@@ -334,6 +572,10 @@ export type Database = {
           won_value: number | null
         }
         Insert: {
+          origem?: string
+          pncp_id?: string | null
+          triagem_ia?: string | null
+          triagem_motivo?: string | null
           agency?: string | null
           archived_at?: string | null
           classification?: string
@@ -364,6 +606,10 @@ export type Database = {
           won_value?: number | null
         }
         Update: {
+          origem?: string
+          pncp_id?: string | null
+          triagem_ia?: string | null
+          triagem_motivo?: string | null
           agency?: string | null
           archived_at?: string | null
           classification?: string

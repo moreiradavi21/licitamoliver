@@ -13,11 +13,13 @@ import {
   Settings,
   LogOut,
   ShieldCheck,
+  Bot,
 } from "lucide-react";
 
 const nav = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/oportunidades", label: "Oportunidades", icon: Gavel },
+  { to: "/agentes", label: "Agentes", icon: Bot },
   { to: "/edital", label: "Leitura de edital", icon: FileSearch },
   { to: "/itens", label: "Itens", icon: Boxes },
   { to: "/fornecedores", label: "Fornecedores", icon: Truck },
