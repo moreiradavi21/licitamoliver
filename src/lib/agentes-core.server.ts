@@ -365,5 +365,11 @@ export async function analisarCore(supabase: Db, userId: string, data: AnalisarI
     } as NonNullable<Json>,
   });
 
+  // Sem nicho na busca: descobre pelo texto/IA para o agente 2 achar fornecedores.
+  if (!nichoId) {
+    const { preencherNichos } = await import("@/lib/agente2.server");
+    await preencherNichos(supabase, userId, [opp.id]).catch(() => null);
+  }
+
   return { opportunityId: opp.id, triagem: { cor, motivo: motivos.join(" ") }, jaExistia: false };
 }
