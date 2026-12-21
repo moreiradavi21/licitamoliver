@@ -21,8 +21,8 @@ export const Route = createFileRoute("/api/public/whatsapp-webhook")({
       },
       POST: async ({ request }) => {
         const body = await request.text();
-        const { assinaturaValida } = await import("@/lib/whatsapp.server");
-        if (!(await assinaturaValida(body, request.headers.get("x-hub-signature-256")))) {
+        const { webhookAutentico } = await import("@/lib/whatsapp.server");
+        if (!(await webhookAutentico(body, request.headers))) {
           return new Response("Invalid signature", { status: 401 });
         }
         let payload: unknown;

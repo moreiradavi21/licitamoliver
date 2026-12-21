@@ -80,10 +80,20 @@ export async function baixarMidia(cfg: WhatsappConfig, mediaId: string) {
   };
 }
 
-/** Confere a assinatura X-Hub-Signature-256 do webhook da Meta (se WHATSAPP_APP_SECRET estiver definido). */
-export async function assinaturaValida(body: string, header: string | null) {
+/**
+ * Confere se o webhook veio mesmo do WhatsApp.
+ * - 360dialog: não assina; o webhook é cadastrado com o cabeçalho X-Webhook-Token = WHATSAPP_VERIFY_TOKEN.
+ * - Meta: assinatura X-Hub-Signature-256 com WHATSAPP_APP_SECRET.
+ */
+export async function webhookAutentico(body: string, headers: Headers) {
+  const provider = (process.env["WHATSAPP_PROVIDER"] ?? "meta").toLowerCase();
+  if (provider === "360dialog") {
+    const token = process.env["WHATSAPP_VERIFY_TOKEN"];
+    return !token || headers.get("x-webhook-token") === token;
+  }
   const secret = process.env["WHATSAPP_APP_SECRET"];
   if (!secret) return true;
+  const header = headers.get("x-hub-signature-256");
   if (!header?.startsWith("sha256=")) return false;
   const { createHmac, timingSafeEqual } = await import("node:crypto");
   const esperado = createHmac("sha256", secret).update(body, "utf8").digest();
