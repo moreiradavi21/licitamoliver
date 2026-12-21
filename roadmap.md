@@ -1,5 +1,6 @@
 # Roadmap
 
+- [x] Agendar a rotina dos agentes às 7h e 16h de Brasília com execução em segundo plano
 - [x] Adicionar arquivamento, desarquivamento e exclusão de oportunidades na lista e na ficha
 - [x] Criar catálogo hierárquico, vínculos, campos comerciais e regras de acesso
 - [x] Criar seletor reutilizável de nichos e validações brasileiras
