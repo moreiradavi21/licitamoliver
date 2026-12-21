@@ -237,3 +237,56 @@ export function buildReport(statuses: DispensaStatus[], buscas: RadarBusca[]) {
   if (pendencias.length) linhas.push("", "Pendências:", ...pendencias);
   return linhas.join("\n");
 }
+
+// ---------------------------------------------------------------------------
+// Modelo oficial do WhatsApp (envio automático das verdes)
+// ---------------------------------------------------------------------------
+
+/** Texto do modelo "pedido_cotacao" que deve ser cadastrado e aprovado na Meta. */
+export const TEMPLATE_COTACAO =
+  "Olá, {{1}}! Aqui é da {{2}}. Estou cotando uma dispensa eletrônica com entrega em {{3}}. " +
+  "Você consegue me passar preço unitário, marca/modelo, frete, prazo de entrega e se emite nota fiscal para os itens: {{4}}. " +
+  "Se puder, me responda até {{5}}. Obrigado!";
+
+// A Meta não aceita quebra de linha, tab ou mais de 4 espaços seguidos nos parâmetros.
+const oneLine = (text: string, max: number) => {
+  const clean = text.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim();
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean || "-";
+};
+
+/** Parâmetros {{1}}..{{5}} do modelo, montados a partir do edital. */
+export function quoteTemplateParams(opts: {
+  opportunity: Opportunity;
+  items: OppItem[];
+  supplier: Supplier;
+  empresa?: string | null;
+}) {
+  const { opportunity: o, items, supplier: s } = opts;
+  const lista: string[] = [];
+  let usado = 0;
+  for (const [i, item] of items.entries()) {
+    const linha = `${i + 1}) ${item.description.replace(/^Item \d+ · /, "")} - ${fmtQty(Number(item.quantity))} un`;
+    if (usado + linha.length > 650) {
+      lista.push(`e mais ${items.length - i} itens`);
+      break;
+    }
+    lista.push(linha);
+    usado += linha.length + 2;
+  }
+  const prazo = o.dispute_at ? new Date(new Date(o.dispute_at).getTime() - 24 * 36e5) : null;
+  return [
+    oneLine(s.vendedor || s.contact_name || "tudo bem", 60),
+    oneLine(opts.empresa || "nossa empresa", 60),
+    oneLine(o.delivery_place || "local a confirmar", 120),
+    oneLine(lista.join("; "), 700),
+    oneLine(
+      prazo && prazo.getTime() > Date.now()
+        ? prazo.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" })
+        : "hoje",
+      40,
+    ),
+  ];
+}
+
+export const renderTemplate = (params: string[]) =>
+  params.reduce((text, value, i) => text.replace(`{{${i + 1}}}`, value), TEMPLATE_COTACAO);
