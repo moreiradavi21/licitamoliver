@@ -104,6 +104,9 @@ export type Database = {
       }
       cotacoes: {
         Row: {
+          envio_automatico: boolean
+          erro_envio: string | null
+          wa_message_id: string | null
           canal: string
           created_at: string
           enviada_em: string | null
@@ -121,6 +124,9 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          envio_automatico?: boolean
+          erro_envio?: string | null
+          wa_message_id?: string | null
           canal?: string
           created_at?: string
           enviada_em?: string | null
@@ -137,6 +143,9 @@ export type Database = {
           user_id: string
         }
         Update: {
+          envio_automatico?: boolean
+          erro_envio?: string | null
+          wa_message_id?: string | null
           canal?: string
           created_at?: string
           enviada_em?: string | null

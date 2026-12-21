@@ -8,6 +8,13 @@
       "when": 1797870476828,
       "tag": "0000_agentes_radar_cotacoes",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797870583542,
+      "tag": "0001_cotacoes_envio_automatico",
+      "breakpoints": true
     }
   ]
 }
