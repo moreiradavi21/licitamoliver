@@ -272,6 +272,11 @@ function Detalhe({ data, opportunity: o }: { data: AgentData; opportunity: Oppor
                   <p className="font-medium">
                     {s?.legal_name} <span className={`ml-2 rounded px-2 py-0.5 text-xs ${st?.className}`}>{st?.label}</span>
                     {c.enviada_em && <span className="ml-2 text-xs text-muted-foreground">enviada {dateTimeBR(c.enviada_em)}</span>}
+                    {c.envio_automatico && (
+                      <Badge variant="secondary" className="ml-2">
+                        automático
+                      </Badge>
+                    )}
                   </p>
                   <div className="flex flex-wrap gap-1">
                     {phone ? (
@@ -307,7 +312,15 @@ function Detalhe({ data, opportunity: o }: { data: AgentData; opportunity: Oppor
                     )}
                   </div>
                 </div>
-                {c.status === "rascunho" ? (
+                {c.erro_envio && <p className="text-xs text-destructive">Falha no envio automático: {c.erro_envio}</p>}
+                {c.status === "rascunho" && c.envio_automatico ? (
+                  <p className="whitespace-pre-wrap rounded-md bg-muted/50 p-3 text-sm">
+                    {c.mensagem}
+                    <span className="mt-2 block text-xs text-muted-foreground">
+                      Oportunidade verde: esta mensagem sai sozinha pela API do WhatsApp na próxima rotina diária.
+                    </span>
+                  </p>
+                ) : c.status === "rascunho" ? (
                   <Textarea rows={8} defaultValue={c.mensagem} onBlur={(e) => salvarMensagem(c, e.target.value)} />
                 ) : (
                   total && (

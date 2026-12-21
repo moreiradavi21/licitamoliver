@@ -1,7 +1,14 @@
 // Rotina diária dos 3 agentes. Chamada pelo job agendado (rota /api/public/agentes-diario).
 // Nunca envia mensagem a fornecedor: só deixa os rascunhos prontos para o usuário revisar e enviar.
 import { analisarCore, buscarCore, type Db } from "@/lib/agentes-core.server";
-import { buildQuoteMessage, rankSuppliers } from "@/lib/agentes";
+import {
+  buildQuoteMessage,
+  quoteTemplateParams,
+  rankSuppliers,
+  renderTemplate,
+  whatsappNumber,
+} from "@/lib/agentes";
+import { enviarTemplate, whatsappConfig } from "@/lib/whatsapp.server";
 import type { Database } from "@/integrations/supabase/types";
 
 const MAX_ANALISES_POR_DIA = 10;
@@ -14,6 +21,7 @@ interface ResumoUsuario {
   analisadas: number;
   verdes: number;
   rascunhos: number;
+  enviadas: number;
   falhas: string[];
 }
 
@@ -43,6 +51,7 @@ async function rodarParaUsuario(
     analisadas: 0,
     verdes: 0,
     rascunhos: 0,
+    enviadas: 0,
     falhas: [],
   };
 
@@ -84,6 +93,8 @@ async function rodarParaUsuario(
     }
   }
 
+  const wa = whatsappConfig();
+
   // Agente 2 · prepara rascunhos de cotação para as verdes que ainda não têm contato.
   const [
     { data: opps },
@@ -122,12 +133,23 @@ async function rodarParaUsuario(
       user_id: userId,
       opportunity_id: o.id,
       supplier_id: x.supplier.id,
-      mensagem: buildQuoteMessage({
-        opportunity: o,
-        items: items ?? [],
-        supplier: x.supplier,
-        empresa: profile?.company ?? null,
-      }),
+      // Com a API configurada, a mensagem é o modelo aprovado na Meta e sai sozinha (só verdes).
+      envio_automatico: !!wa,
+      mensagem: wa
+        ? renderTemplate(
+            quoteTemplateParams({
+              opportunity: o,
+              items: items ?? [],
+              supplier: x.supplier,
+              empresa: profile?.company ?? null,
+            }),
+          )
+        : buildQuoteMessage({
+            opportunity: o,
+            items: items ?? [],
+            supplier: x.supplier,
+            empresa: profile?.company ?? null,
+          }),
     }));
     const { error } = await supabase
       .from("cotacoes")
@@ -143,10 +165,66 @@ async function rodarParaUsuario(
       user_id: userId,
       agente: "fornecedores",
       acao: "mensagens_preparadas",
-      descricao: `Rotina diária: preparou ${rows.length} pedidos de cotação para a dispensa ${o.number}. Aguardando sua revisão para enviar.`,
+      descricao: wa
+        ? `Rotina diária: escolheu ${rows.length} fornecedores para cotar a dispensa verde ${o.number}.`
+        : `Rotina diária: preparou ${rows.length} pedidos de cotação para a dispensa ${o.number}. Aguardando sua revisão para enviar.`,
       opportunity_id: o.id,
       detalhes: { fornecedores: escolhidos.map((x) => x.supplier.legal_name) },
     });
+  }
+
+  // Agente 2 · envio automático pela API oficial: só cotações marcadas como automáticas de oportunidades verdes.
+  if (wa) {
+    const { data: pendentes } = await supabase
+      .from("cotacoes")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("status", "rascunho")
+      .eq("envio_automatico", true);
+    for (const c of pendentes ?? []) {
+      const o = (opps ?? []).find((x) => x.id === c.opportunity_id);
+      const s = ownSuppliers.find((x) => x.id === c.supplier_id);
+      const phone = whatsappNumber(s?.whatsapp || s?.telefone);
+      if (!o || o.triagem_ia !== "verde" || !s || !phone) continue;
+      if (o.dispute_at && new Date(o.dispute_at).getTime() < Date.now()) continue;
+      const { data: items } = await supabase
+        .from("opportunity_items")
+        .select("*")
+        .eq("opportunity_id", o.id)
+        .order("created_at");
+      const params = quoteTemplateParams({
+        opportunity: o,
+        items: items ?? [],
+        supplier: s,
+        empresa: profile?.company ?? null,
+      });
+      try {
+        const id = await enviarTemplate(wa, phone, params);
+        await supabase
+          .from("cotacoes")
+          .update({
+            status: "enviada",
+            enviada_em: new Date().toISOString(),
+            wa_message_id: id,
+            erro_envio: null,
+            mensagem: renderTemplate(params),
+          })
+          .eq("id", c.id);
+        r.enviadas++;
+        await supabase.from("agente_eventos").insert({
+          user_id: userId,
+          agente: "fornecedores",
+          acao: "contato",
+          descricao: `Enviou automaticamente pelo WhatsApp o pedido de cotação para ${s.legal_name} (dispensa verde ${o.number}).`,
+          opportunity_id: o.id,
+          detalhes: { supplier_id: s.id, wa_message_id: id, automatico: true },
+        });
+      } catch (e) {
+        const msg = (e as Error).message;
+        r.falhas.push(`envio ${s.legal_name}: ${msg}`);
+        await supabase.from("cotacoes").update({ erro_envio: msg }).eq("id", c.id);
+      }
+    }
   }
 
   // Agente 3 · registra o resumo do dia.
@@ -167,7 +245,7 @@ async function rodarParaUsuario(
     acao: "rotina_diaria",
     descricao:
       `Rotina diária: ${r.buscas} buscas, ${r.novas} dispensas novas, ${r.analisadas} analisadas (${r.verdes} verdes), ` +
-      `${r.rascunhos} mensagens novas prontas. ${aguardandoEnvio ?? 0} mensagens aguardam seu envio e ` +
+      `${r.rascunhos} mensagens novas prontas, ${r.enviadas} enviadas automaticamente. ${aguardandoEnvio ?? 0} mensagens aguardam seu envio e ` +
       `${semResposta ?? 0} fornecedores estão sem resposta há mais de 24 h.` +
       (r.falhas.length ? ` ${r.falhas.length} falhas.` : ""),
     detalhes: { ...r, aguardandoEnvio, semResposta },
