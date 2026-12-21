@@ -22,6 +22,7 @@ import { Route as AuthenticatedItensRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedFornecedoresIdRouteImport } from './routes/_authenticated/fornecedores.$id'
 import { Route as AuthenticatedOportunidadesIndexRouteImport } from './routes/_authenticated/oportunidades.index'
 import { Route as AuthenticatedOportunidadesIdRouteImport } from './routes/_authenticated/oportunidades.$id'
+import { Route as ApiPublicAgentesDiarioRouteImport } from './routes/api/public/agentes-diario'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -93,6 +94,11 @@ const AuthenticatedOportunidadesIdRoute =
     path: '/oportunidades/$id',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiPublicAgentesDiarioRoute = ApiPublicAgentesDiarioRouteImport.update({
+  id: '/api/public/agentes-diario',
+  path: '/api/public/agentes-diario',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -106,6 +112,7 @@ export interface FileRoutesByFullPath {
   '/itens': typeof AuthenticatedItensRoute
   '/fornecedores/$id': typeof AuthenticatedFornecedoresIdRoute
   '/oportunidades/$id': typeof AuthenticatedOportunidadesIdRoute
+  '/api/public/agentes-diario': typeof ApiPublicAgentesDiarioRoute
   '/oportunidades/': typeof AuthenticatedOportunidadesIndexRoute
 }
 export interface FileRoutesByTo {
@@ -120,6 +127,7 @@ export interface FileRoutesByTo {
   '/itens': typeof AuthenticatedItensRoute
   '/fornecedores/$id': typeof AuthenticatedFornecedoresIdRoute
   '/oportunidades/$id': typeof AuthenticatedOportunidadesIdRoute
+  '/api/public/agentes-diario': typeof ApiPublicAgentesDiarioRoute
   '/oportunidades': typeof AuthenticatedOportunidadesIndexRoute
 }
 export interface FileRoutesById {
@@ -136,6 +144,7 @@ export interface FileRoutesById {
   '/_authenticated/itens': typeof AuthenticatedItensRoute
   '/_authenticated/fornecedores/$id': typeof AuthenticatedFornecedoresIdRoute
   '/_authenticated/oportunidades/$id': typeof AuthenticatedOportunidadesIdRoute
+  '/api/public/agentes-diario': typeof ApiPublicAgentesDiarioRoute
   '/_authenticated/oportunidades/': typeof AuthenticatedOportunidadesIndexRoute
 }
 export interface FileRouteTypes {
@@ -152,6 +161,7 @@ export interface FileRouteTypes {
     | '/itens'
     | '/fornecedores/$id'
     | '/oportunidades/$id'
+    | '/api/public/agentes-diario'
     | '/oportunidades/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -166,6 +176,7 @@ export interface FileRouteTypes {
     | '/itens'
     | '/fornecedores/$id'
     | '/oportunidades/$id'
+    | '/api/public/agentes-diario'
     | '/oportunidades'
   id:
     | '__root__'
@@ -181,6 +192,7 @@ export interface FileRouteTypes {
     | '/_authenticated/itens'
     | '/_authenticated/fornecedores/$id'
     | '/_authenticated/oportunidades/$id'
+    | '/api/public/agentes-diario'
     | '/_authenticated/oportunidades/'
   fileRoutesById: FileRoutesById
 }
@@ -188,6 +200,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  ApiPublicAgentesDiarioRoute: typeof ApiPublicAgentesDiarioRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -283,6 +296,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOportunidadesIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/public/agentes-diario': {
+      id: '/api/public/agentes-diario'
+      path: '/api/public/agentes-diario'
+      fullPath: '/api/public/agentes-diario'
+      preLoaderRoute: typeof ApiPublicAgentesDiarioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -331,6 +351,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  ApiPublicAgentesDiarioRoute: ApiPublicAgentesDiarioRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
