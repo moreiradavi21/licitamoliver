@@ -1,17 +1,20 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { analyzeEdital } from "@/lib/edital.functions";
+import { createOpportunityFromAnalysis } from "@/lib/edital-import";
+import { useUserId } from "@/hooks/use-user";
+import { LINKED_ITEMS_KEY } from "@/lib/linked-items";
 import { PageHeader } from "@/components/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { dateTimeBR } from "@/lib/domain";
-import { FileSearch, Loader2 } from "lucide-react";
+import { FilePlus2, FileSearch, Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/edital")({
   head: () => ({
@@ -49,6 +52,8 @@ const toRisks = (v: unknown): Array<{ risco: string; acao: string }> =>
 function EditalPage() {
   const qc = useQueryClient();
   const run = useServerFn(analyzeEdital);
+  const userId = useUserId();
+  const navigate = useNavigate();
   const [file, setFile] = useState<File | null>(null);
   const [opportunityId, setOpportunityId] = useState("none");
   const [loading, setLoading] = useState(false);
@@ -96,6 +101,30 @@ function EditalPage() {
       toast.success(next ? "Análise vinculada à oportunidade" : "Vínculo removido");
       qc.invalidateQueries({ queryKey: ["analyses"] });
       qc.invalidateQueries({ queryKey: ["opportunity"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const createOpportunity = useMutation({
+    mutationFn: async () => {
+      if (!result) throw new Error("Nenhuma análise selecionada");
+      if (!userId) throw new Error("Sessão expirada");
+      if (result.opportunity_id) throw new Error("Esta análise já está vinculada a uma oportunidade");
+      return createOpportunityFromAnalysis(result, userId);
+    },
+    onSuccess: ({ id, itemCount }) => {
+      setResult((r) => (r ? { ...r, opportunity_id: id } : r));
+      toast.success(
+        itemCount > 0
+          ? `Oportunidade criada com ${itemCount} ${itemCount === 1 ? "item" : "itens"}`
+          : "Oportunidade criada (nenhum item identificado no edital)",
+      );
+      qc.invalidateQueries({ queryKey: ["analyses"] });
+      qc.invalidateQueries({ queryKey: ["opportunities"] });
+      qc.invalidateQueries({ queryKey: ["opportunities-min"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: LINKED_ITEMS_KEY });
+      navigate({ to: "/oportunidades/$id", params: { id } });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -203,6 +232,25 @@ function EditalPage() {
               <div className="panel p-5">
                 <h2 className="text-base font-semibold">Resumo</h2>
                 <p className="mt-2 text-sm text-muted-foreground">{shown.summary || "—"}</p>
+                {!shown.opportunity_id && (
+                  <div className="mt-4 flex flex-col gap-2 rounded-md border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-sm text-muted-foreground">
+                      Cadastre a dispensa com os dados extraídos
+                      {items.length > 0 ? ` e ${items.length} ${items.length === 1 ? "item" : "itens"}` : ""}.
+                    </p>
+                    <Button
+                      disabled={createOpportunity.isPending}
+                      onClick={() => createOpportunity.mutate()}
+                    >
+                      {createOpportunity.isPending ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <FilePlus2 className="size-4" />
+                      )}
+                      {createOpportunity.isPending ? "Criando…" : "Criar oportunidade a partir desta análise"}
+                    </Button>
+                  </div>
+                )}
                 <div className="mt-4 grid gap-2 border-t border-border pt-4 sm:grid-cols-[1fr_auto] sm:items-end">
                   <div className="space-y-1.5">
                     <Label>Vincular esta análise a uma oportunidade</Label>

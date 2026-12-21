@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useUserId } from "@/hooks/use-user";
 import { analyzeEdital } from "@/lib/edital.functions";
+import { analysisItemRows, dateValue, numberValue, textValue } from "@/lib/edital-import";
 import { PageHeader } from "@/components/AppLayout";
 import { NicheFields } from "@/components/NicheFields";
 import { Button } from "@/components/ui/button";
@@ -71,28 +72,6 @@ type PendingAnalysis = {
   extracted: unknown;
 };
 
-const textValue = (value: unknown) => String(value ?? "").trim();
-
-function numberValue(value: unknown) {
-  const raw = textValue(value).replace(/R\$\s?/gi, "").replace(/\s/g, "");
-  const normalized = raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw;
-  const match = normalized.match(/-?\d+(?:\.\d+)?/);
-  return match ? match[0] : "";
-}
-
-function dateValue(value: unknown, withTime = false) {
-  const raw = textValue(value);
-  if (!raw) return "";
-  const br = raw.match(/(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
-  if (br) {
-    const date = `${br[3]}-${br[2]}-${br[1]}`;
-    return withTime ? `${date}T${br[4] ?? "00"}:${br[5] ?? "00"}` : date;
-  }
-  const iso = raw.match(/\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2})?/);
-  if (!iso) return "";
-  return withTime ? iso[0].replace(" ", "T").slice(0, 16) : iso[0].slice(0, 10);
-}
-
 function Opportunities() {
   const qc = useQueryClient();
   const userId = useUserId();
@@ -152,21 +131,9 @@ function Opportunities() {
           .eq("id", pendingAnalysis.id);
         if (linkError) throw linkError;
 
-        const extracted = (pendingAnalysis.extracted ?? {}) as Record<string, unknown>;
-        const items = Array.isArray(extracted["itens"])
-          ? (extracted["itens"] as Record<string, unknown>[])
-          : [];
-        if (items.length > 0) {
-          const { error: itemsError } = await supabase.from("opportunity_items").insert(
-            items.map((item) => ({
-              user_id: userId,
-              opportunity_id: opportunity.id,
-              description: textValue(item["descricao"]) || "Item do edital",
-              quantity: Number(numberValue(item["quantidade"]) || 1),
-              unit_cost: 0,
-              proposed_price: Number(numberValue(item["valor_unitario_estimado"]) || 0),
-            })),
-          );
+        const rows = analysisItemRows(pendingAnalysis.extracted, userId, opportunity.id);
+        if (rows.length > 0) {
+          const { error: itemsError } = await supabase.from("opportunity_items").insert(rows);
           if (itemsError) throw itemsError;
         }
       }
