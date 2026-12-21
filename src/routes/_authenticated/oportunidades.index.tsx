@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { useUserId } from "@/hooks/use-user";
+import { useSettings, useUserId } from "@/hooks/use-user";
 import { analyzeEdital } from "@/lib/edital.functions";
 import { PageHeader } from "@/components/AppLayout";
 import { NicheFields } from "@/components/NicheFields";
@@ -32,7 +32,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { brl, dateTimeBR, STATUS, STATUS_ORDER, TRAFFIC, type StatusKey, type TrafficKey } from "@/lib/domain";
+import { brl, dateTimeBR, opportunitySignals, STATUS, STATUS_ORDER, TRAFFIC, type StatusKey } from "@/lib/domain";
 import { Archive, ArchiveRestore, FileSearch, Loader2, Plus, Trash2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/oportunidades/")({
@@ -105,13 +105,16 @@ function Opportunities() {
   const [filter, setFilter] = useState<string>("todos");
   const [archiveFilter, setArchiveFilter] = useState<"ativas" | "arquivadas">("ativas");
   const [search, setSearch] = useState("");
+  const { minMargin, goodMargin } = useSettings();
 
   const { data = [], isLoading } = useQuery({
     queryKey: ["opportunities"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("opportunities")
-        .select("*, nichos(nome), subnichos(nome), micro_nichos(nome)")
+        .select(
+          "*, nichos(nome), subnichos(nome), micro_nichos(nome), opportunity_items(unit_cost, quantity, freight, taxes, other_costs, risk_reserve, proposed_price, stock_confirmed)",
+        )
         .order("created_at", { ascending: false });
       if (error) throw error;
       return data;
@@ -389,10 +392,14 @@ function Opportunities() {
                 <td className="p-3"><span className="font-medium">{o.nichos?.nome ?? "Não classificada"}</span>{o.subnichos?.nome && <span className="block text-xs text-muted-foreground">{o.subnichos.nome}{o.micro_nichos?.nome ? ` · ${o.micro_nichos.nome}` : ""}</span>}</td>
                 <td className="p-3">{dateTimeBR(o.dispute_at)}</td>
                 <td className="p-3">{brl(o.estimated_value)}</td>
-                <td className={`p-3 ${TRAFFIC[(o.traffic_light as TrafficKey) ?? "amarelo"]?.className}`}>
-                  {TRAFFIC[(o.traffic_light as TrafficKey) ?? "amarelo"]?.emoji}{" "}
-                  {TRAFFIC[(o.traffic_light as TrafficKey) ?? "amarelo"]?.label}
-                </td>
+                {(() => {
+                  const { traffic } = opportunitySignals(o, o.opportunity_items ?? [], minMargin, goodMargin);
+                  return (
+                    <td className={`p-3 ${TRAFFIC[traffic].className}`}>
+                      {TRAFFIC[traffic].emoji} {TRAFFIC[traffic].label}
+                    </td>
+                  );
+                })()}
                 <td className="p-3">
                   {STATUS[o.status as StatusKey]?.emoji} {STATUS[o.status as StatusKey]?.label}
                 </td>

@@ -2,7 +2,19 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/AppLayout";
-import { brl, pct, STATUS, dateTimeBR, type StatusKey } from "@/lib/domain";
+import {
+  brl,
+  pct,
+  STATUS,
+  TRAFFIC,
+  dateTimeBR,
+  isActiveOpportunity,
+  opportunitySignals,
+  DELIVERY_RISK_STATUSES,
+  SUPPLIER_CHECK_STATUSES,
+  type StatusKey,
+  type TrafficKey,
+} from "@/lib/domain";
 import { AlertTriangle, Clock, FileWarning, PackageX, TrendingDown } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -22,7 +34,12 @@ function Dashboard() {
     queryKey: ["dashboard"],
     queryFn: async () => {
       const [opps, settings] = await Promise.all([
-        supabase.from("opportunities").select("*").order("dispute_at", { ascending: true }),
+        supabase
+          .from("opportunities")
+          .select(
+            "*, opportunity_items(unit_cost, quantity, freight, taxes, other_costs, risk_reserve, proposed_price, stock_confirmed)",
+          )
+          .order("dispute_at", { ascending: true }),
         supabase.from("settings").select("*").maybeSingle(),
       ]);
       if (opps.error) throw opps.error;
@@ -55,44 +72,54 @@ function Dashboard() {
     .reduce((s, o) => s + Number(o.won_value ?? 0), 0);
 
   const now = Date.now();
-  const alerts = [
-    ...opps
+  const minMargin = Number(data?.settings?.min_margin ?? 8);
+  const goodMargin = Number(data?.settings?.good_margin ?? 15);
+  const active = opps
+    .filter(isActiveOpportunity)
+    .map((o) => ({ o, s: opportunitySignals(o, o.opportunity_items ?? [], minMargin, goodMargin) }));
+  const trafficCount = (key: TrafficKey) => active.filter((a) => a.s.traffic === key).length;
+  const inStatus = (o: { status: string }, list: StatusKey[]) => list.includes(o.status as StatusKey);
+
+  type Alert = { icon: typeof Clock; tone: string; text: string; id: string };
+  const alerts: Alert[] = [
+    ...active
       .filter(
-        (o) =>
+        ({ o }) =>
           o.dispute_at &&
           new Date(o.dispute_at).getTime() > now &&
           new Date(o.dispute_at).getTime() - now < 1000 * 60 * 60 * 24,
       )
-      .map((o) => ({
+      .map(({ o }) => ({
         icon: Clock,
         tone: "text-warning",
         text: `Disputa começa em breve — ${o.number} (${dateTimeBR(o.dispute_at)})`,
         id: o.id,
       })),
-    ...opps
-      .filter((o) => o.documents_pending)
-      .map((o) => ({ icon: FileWarning, tone: "text-warning", text: `Documento pendente — ${o.number}`, id: o.id })),
-    ...opps
-      .filter((o) => !o.supplier_confirmed && ["cotando", "aprovada", "disputa"].includes(o.status))
-      .map((o) => ({
+    ...active
+      .filter(({ o }) => o.documents_pending)
+      .map(({ o }) => ({ icon: FileWarning, tone: "text-warning", text: `Documento pendente — ${o.number}`, id: o.id })),
+    ...active
+      .filter(({ o, s }) => !s.supplierConfirmed && inStatus(o, SUPPLIER_CHECK_STATUSES))
+      .map(({ o }) => ({
         icon: PackageX,
         tone: "text-destructive",
-        text: `Fornecedor ainda não confirmou estoque — ${o.number}`,
+        text: `Fornecedor não confirmou estoque — ${o.number}`,
         id: o.id,
       })),
-    ...opps
-      .filter(
-        (o) =>
-          Number(o.estimated_value ?? 0) > 0 &&
-          Number(o.estimated_profit ?? 0) / Number(o.estimated_value) < (Number(data?.settings?.min_margin ?? 8) / 100),
-      )
-      .map((o) => ({ icon: TrendingDown, tone: "text-destructive", text: `Margem abaixo do mínimo — ${o.number}`, id: o.id })),
-    ...opps
-      .filter((o) => (o.delivery_days ?? 99) <= 10)
-      .map((o) => ({
+    ...active
+      .filter(({ s }) => s.margin != null && s.margin < minMargin)
+      .map(({ o, s }) => ({
+        icon: TrendingDown,
+        tone: "text-destructive",
+        text: `Margem abaixo do mínimo (${pct(s.margin)}) — ${o.number}`,
+        id: o.id,
+      })),
+    ...active
+      .filter(({ o, s }) => s.shortDelivery && inStatus(o, DELIVERY_RISK_STATUSES))
+      .map(({ o }) => ({
         icon: AlertTriangle,
         tone: "text-warning",
-        text: `Prazo de entrega muito curto (${o.delivery_days} dias) — ${o.number}`,
+        text: `Prazo de entrega curto (${o.delivery_days} dias) — ${o.number}`,
         id: o.id,
       })),
   ];
@@ -115,6 +142,23 @@ function Dashboard() {
         <Kpi label="Lucro estimado" value={brl(estimatedProfit)} />
         <Kpi label="Lucro realizado" value={brl(realizedProfit)} tone="text-success" />
         <Kpi label="Valor em execução" value={brl(inExecution)} />
+      </section>
+
+      <section className="mt-6 panel p-5">
+        <h2 className="text-base font-semibold">Semáforo das oportunidades ativas</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Calculado pela margem (limites em Configurações), confirmação do fornecedor e prazo de entrega.
+        </p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          {(["verde", "amarelo", "vermelho"] as TrafficKey[]).map((key) => (
+            <div key={key} className="rounded-md border border-border px-3 py-2">
+              <p className={`text-sm font-medium ${TRAFFIC[key].className}`}>
+                {TRAFFIC[key].emoji} {TRAFFIC[key].label}
+              </p>
+              <p className="mt-1 text-2xl font-semibold">{trafficCount(key)}</p>
+            </div>
+          ))}
+        </div>
       </section>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.2fr_1fr]">
