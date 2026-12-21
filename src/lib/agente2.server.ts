@@ -8,6 +8,10 @@ import {
   whatsappNumber,
 } from "@/lib/agentes";
 import { inferirNichoPorTexto } from "@/lib/nichos";
+import {
+  buscaInternetConfigurada,
+  buscarFornecedoresNaInternet,
+} from "@/lib/fornecedores-internet.server";
 import { enviarTemplate, whatsappConfig } from "@/lib/whatsapp.server";
 
 export const MAX_FORNECEDORES_POR_DISPENSA = 5;
@@ -146,6 +150,7 @@ export interface ResultadoCotacao {
   enviadas: number;
   falhas: string[];
   aviso: string | null;
+  encontradosInternet?: number;
 }
 
 /**
@@ -187,20 +192,53 @@ export async function cotarOportunidade(
   if (!o) return { ...out, aviso: "Oportunidade não encontrada." };
   if (o.dispute_at && new Date(o.dispute_at).getTime() < Date.now())
     return { ...out, aviso: "O prazo de propostas já encerrou." };
-  if (!o.nicho_id)
+  let own = suppliers ?? [];
+  const ownLinks = (links ?? []).filter((l) => own.some((s) => s.id === l.fornecedor_id));
+  // 1) Fornecedores do nicho que já estão na base (quem já mandou orçamento antes vem primeiro).
+  const comTelefone: Array<{ supplier: (typeof own)[number]; phone: string | null }> = (
+    o.nicho_id ? rankSuppliers(o, own, ownLinks) : []
+  ).filter((x) => x.phone);
+
+  // 2) Se faltar, procura na internet pelo produto da dispensa (uma vez por dispensa).
+  const internet = buscaInternetConfigurada();
+  if (comTelefone.length < MAX_FORNECEDORES_POR_DISPENSA && internet) {
+    const { data: buscaAnterior } = await supabase
+      .from("agente_eventos")
+      .select("detalhes")
+      .eq("opportunity_id", o.id)
+      .eq("acao", "busca_internet")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    let ids = ((buscaAnterior?.detalhes as { cadastrados?: string[] } | null)?.cadastrados ??
+      []) as string[];
+    if (!buscaAnterior) {
+      const r = await buscarFornecedoresNaInternet(supabase, userId, o, items ?? []);
+      ids = r.cadastrados;
+      out.encontradosInternet = r.cadastrados.length;
+      out.falhas.push(...r.falhas);
+      const { data: atualizados } = await supabase
+        .from("suppliers")
+        .select("*")
+        .eq("user_id", userId);
+      own = atualizados ?? own;
+    }
+    for (const id of ids) {
+      const s = own.find((x) => x.id === id);
+      if (s && !comTelefone.some((x) => x.supplier.id === id))
+        comTelefone.push({ supplier: s, phone: whatsappNumber(s.whatsapp) });
+    }
+  }
+  if (!comTelefone.length) {
     return {
       ...out,
-      aviso: "Não consegui descobrir o nicho desta dispensa. Escolha o nicho na tela.",
+      aviso: internet
+        ? "Não achei fornecedores com WhatsApp para este produto, nem na base nem na internet."
+        : o.nicho_id
+          ? "Nenhum fornecedor com WhatsApp no nicho desta dispensa, e a busca na internet ainda não foi configurada (GOOGLE_PLACES_API_KEY)."
+          : "Dispensa sem nicho e busca na internet não configurada (GOOGLE_PLACES_API_KEY).",
     };
-
-  const own = suppliers ?? [];
-  const ownLinks = (links ?? []).filter((l) => own.some((s) => s.id === l.fornecedor_id));
-  const ranking = rankSuppliers(o, own, ownLinks);
-  if (!ranking.length)
-    return { ...out, aviso: "Nenhum fornecedor cadastrado no nicho desta dispensa." };
-  const comTelefone = ranking.filter((x) => x.phone);
-  if (!comTelefone.length)
-    return { ...out, aviso: "Os fornecedores deste nicho estão sem WhatsApp cadastrado." };
+  }
 
   const wa = whatsappConfig();
   const automatico = !!wa && o.triagem_ia === "verde";
