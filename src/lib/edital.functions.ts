@@ -100,10 +100,10 @@ export const analyzeEdital = createServerFn({ method: "POST" })
       opportunity_id: data.opportunityId ?? null,
       file_name: data.fileName,
       summary: String(parsed["resumo"] ?? ""),
-      favorable: (parsed["favoraveis"] ?? []) as Json,
-      attention: (parsed["atencao"] ?? []) as Json,
-      risks: (parsed["riscos"] ?? []) as Json,
-      extracted: (parsed["extraido"] ?? {}) as Json,
+      favorable: (parsed["favoraveis"] ?? []) as NonNullable<Json>,
+      attention: (parsed["atencao"] ?? []) as NonNullable<Json>,
+      risks: (parsed["riscos"] ?? []) as NonNullable<Json>,
+      extracted: (parsed["extraido"] ?? {}) as NonNullable<Json>,
     };
 
     const { data: saved, error } = await context.supabase

@@ -14,6 +14,161 @@ export type Database = {
   }
   public: {
     Tables: {
+      agente_eventos: {
+        Row: {
+          acao: string
+          agente: string
+          created_at: string
+          descricao: string
+          detalhes: NonNullable<Json>
+          id: string
+          opportunity_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          acao: string
+          agente: string
+          created_at?: string
+          descricao?: string
+          detalhes?: NonNullable<Json>
+          id?: string
+          opportunity_id?: string | null
+          user_id: string
+        }
+        Update: {
+          acao?: string
+          agente?: string
+          created_at?: string
+          descricao?: string
+          detalhes?: NonNullable<Json>
+          id?: string
+          opportunity_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agente_eventos_opportunity_id_fkey"
+            columns: ["opportunity_id"]
+            isOneToOne: false
+            referencedRelation: "opportunities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cotacao_itens: {
+        Row: {
+          cotacao_id: string
+          created_at: string
+          id: string
+          marca_modelo: string | null
+          opportunity_item_id: string
+          preco_unitario: number
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          cotacao_id: string
+          created_at?: string
+          id?: string
+          marca_modelo?: string | null
+          opportunity_item_id: string
+          preco_unitario: number
+          user_id: string
+        }
+        Update: {
+          cotacao_id?: string
+          created_at?: string
+          id?: string
+          marca_modelo?: string | null
+          opportunity_item_id?: string
+          preco_unitario?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cotacao_itens_cotacao_id_fkey"
+            columns: ["cotacao_id"]
+            isOneToOne: false
+            referencedRelation: "cotacoes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cotacao_itens_opportunity_item_id_fkey"
+            columns: ["opportunity_item_id"]
+            isOneToOne: false
+            referencedRelation: "opportunity_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cotacoes: {
+        Row: {
+          canal: string
+          created_at: string
+          enviada_em: string | null
+          frete: number
+          id: string
+          mensagem: string
+          observacoes: string | null
+          opportunity_id: string
+          prazo_entrega_dias: number | null
+          respondida_em: string | null
+          status: string
+          supplier_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          canal?: string
+          created_at?: string
+          enviada_em?: string | null
+          frete?: number
+          id?: string
+          mensagem?: string
+          observacoes?: string | null
+          opportunity_id: string
+          prazo_entrega_dias?: number | null
+          respondida_em?: string | null
+          status?: string
+          supplier_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          canal?: string
+          created_at?: string
+          enviada_em?: string | null
+          frete?: number
+          id?: string
+          mensagem?: string
+          observacoes?: string | null
+          opportunity_id?: string
+          prazo_entrega_dias?: number | null
+          respondida_em?: string | null
+          status?: string
+          supplier_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cotacoes_opportunity_id_fkey"
+            columns: ["opportunity_id"]
+            isOneToOne: false
+            referencedRelation: "opportunities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cotacoes_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       document_analyses: {
         Row: {
           attention: NonNullable<Json>
@@ -325,8 +480,10 @@ export type Database = {
           nicho_id: string | null
           notes: string | null
           number: string
+          origem: string
           payment_days: number | null
           platform: string | null
+          pncp_id: string | null
           process_url: string | null
           published_at: string | null
           realized_profit: number | null
@@ -334,6 +491,8 @@ export type Database = {
           subnicho_id: string | null
           supplier_confirmed: boolean
           traffic_light: string
+          triagem_ia: string | null
+          triagem_motivo: string | null
           uasg: string | null
           updated_at: string
           user_id: string
@@ -356,8 +515,10 @@ export type Database = {
           nicho_id?: string | null
           notes?: string | null
           number: string
+          origem?: string
           payment_days?: number | null
           platform?: string | null
+          pncp_id?: string | null
           process_url?: string | null
           published_at?: string | null
           realized_profit?: number | null
@@ -365,6 +526,8 @@ export type Database = {
           subnicho_id?: string | null
           supplier_confirmed?: boolean
           traffic_light?: string
+          triagem_ia?: string | null
+          triagem_motivo?: string | null
           uasg?: string | null
           updated_at?: string
           user_id: string
@@ -386,8 +549,10 @@ export type Database = {
           nicho_id?: string | null
           notes?: string | null
           number?: string
+          origem?: string
           payment_days?: number | null
           platform?: string | null
+          pncp_id?: string | null
           process_url?: string | null
           published_at?: string | null
           realized_profit?: number | null
@@ -395,6 +560,8 @@ export type Database = {
           subnicho_id?: string | null
           supplier_confirmed?: boolean
           traffic_light?: string
+          triagem_ia?: string | null
+          triagem_motivo?: string | null
           uasg?: string | null
           updated_at?: string
           user_id?: string
@@ -528,6 +695,151 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      radar_buscas: {
+        Row: {
+          ativo: boolean
+          created_at: string
+          id: string
+          nicho_id: string | null
+          nome: string
+          termos: string[]
+          ufs: string[]
+          ultima_execucao: string | null
+          updated_at: string
+          user_id: string
+          valor_maximo: number | null
+          valor_minimo: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          created_at?: string
+          id?: string
+          nicho_id?: string | null
+          nome: string
+          termos?: string[]
+          ufs?: string[]
+          ultima_execucao?: string | null
+          updated_at?: string
+          user_id: string
+          valor_maximo?: number | null
+          valor_minimo?: number | null
+        }
+        Update: {
+          ativo?: boolean
+          created_at?: string
+          id?: string
+          nicho_id?: string | null
+          nome?: string
+          termos?: string[]
+          ufs?: string[]
+          ultima_execucao?: string | null
+          updated_at?: string
+          user_id?: string
+          valor_maximo?: number | null
+          valor_minimo?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "radar_buscas_nicho_id_fkey"
+            columns: ["nicho_id"]
+            isOneToOne: false
+            referencedRelation: "nichos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      radar_resultados: {
+        Row: {
+          ano: number
+          busca_id: string | null
+          created_at: string
+          data_fim_propostas: string | null
+          data_publicacao: string | null
+          id: string
+          link_sistema: string | null
+          municipio: string | null
+          numero_controle_pncp: string
+          objeto: string | null
+          opportunity_id: string | null
+          orgao_cnpj: string
+          orgao_nome: string | null
+          sequencial: number
+          status: string
+          termo_encontrado: string | null
+          titulo: string | null
+          uf: string | null
+          unidade_nome: string | null
+          updated_at: string
+          user_id: string
+          valor_estimado: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          ano: number
+          busca_id?: string | null
+          created_at?: string
+          data_fim_propostas?: string | null
+          data_publicacao?: string | null
+          id?: string
+          link_sistema?: string | null
+          municipio?: string | null
+          numero_controle_pncp: string
+          objeto?: string | null
+          opportunity_id?: string | null
+          orgao_cnpj: string
+          orgao_nome?: string | null
+          sequencial: number
+          status?: string
+          termo_encontrado?: string | null
+          titulo?: string | null
+          uf?: string | null
+          unidade_nome?: string | null
+          updated_at?: string
+          user_id: string
+          valor_estimado?: number | null
+        }
+        Update: {
+          ano?: number
+          busca_id?: string | null
+          created_at?: string
+          data_fim_propostas?: string | null
+          data_publicacao?: string | null
+          id?: string
+          link_sistema?: string | null
+          municipio?: string | null
+          numero_controle_pncp?: string
+          objeto?: string | null
+          opportunity_id?: string | null
+          orgao_cnpj?: string
+          orgao_nome?: string | null
+          sequencial?: number
+          status?: string
+          termo_encontrado?: string | null
+          titulo?: string | null
+          uf?: string | null
+          unidade_nome?: string | null
+          updated_at?: string
+          user_id?: string
+          valor_estimado?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "radar_resultados_busca_id_fkey"
+            columns: ["busca_id"]
+            isOneToOne: false
+            referencedRelation: "radar_buscas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "radar_resultados_opportunity_id_fkey"
+            columns: ["opportunity_id"]
+            isOneToOne: false
+            referencedRelation: "opportunities"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       settings: {
         Row: {

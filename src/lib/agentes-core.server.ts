@@ -93,7 +93,7 @@ export async function buscarCore(supabase: Db, userId: string, data: BuscarInput
       encontradas: rows.length,
       novas: novos,
       falhas,
-    } as Json,
+    } as NonNullable<Json>,
   });
 
   return { encontradas: rows.length, novas: novos, falhas };
@@ -339,10 +339,10 @@ export async function analisarCore(supabase: Db, userId: string, data: AnalisarI
     opportunity_id: opp.id,
     file_name: documento?.titulo ?? "Dados do PNCP (sem PDF legível)",
     summary: String(parsed["resumo"] ?? ""),
-    favorable: (parsed["favoraveis"] ?? []) as Json,
-    attention: (parsed["atencao"] ?? []) as Json,
-    risks: (parsed["riscos"] ?? []) as Json,
-    extracted: extraido as Json,
+    favorable: (parsed["favoraveis"] ?? []) as NonNullable<Json>,
+    attention: (parsed["atencao"] ?? []) as NonNullable<Json>,
+    risks: (parsed["riscos"] ?? []) as NonNullable<Json>,
+    extracted: extraido as NonNullable<Json>,
   });
 
   await supabase
@@ -362,7 +362,7 @@ export async function analisarCore(supabase: Db, userId: string, data: AnalisarI
       motivo: motivos.join(" "),
       documento: documento?.titulo ?? null,
       itens: itens.length,
-    } as Json,
+    } as NonNullable<Json>,
   });
 
   return { opportunityId: opp.id, triagem: { cor, motivo: motivos.join(" ") }, jaExistia: false };
