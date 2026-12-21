@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useSettings, useUserId } from "@/hooks/use-user";
@@ -36,12 +36,12 @@ import {
   dateBR,
   dateTimeBR,
   marginVerdict,
+  opportunitySignals,
   pct,
   STATUS,
   STATUS_ORDER,
   TRAFFIC,
   type StatusKey,
-  type TrafficKey,
 } from "@/lib/domain";
 import { LINKED_ITEMS_KEY } from "@/lib/linked-items";
 import { Archive, ArchiveRestore, ArrowLeft, Pencil, Trash2 } from "lucide-react";
@@ -258,37 +258,29 @@ function OpportunityDetail() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const signals = data?.opp
+    ? opportunitySignals(data.opp, data.items, minMargin, goodMargin)
+    : null;
+
+  // Mantém o semáforo salvo igual ao calculado, para a lista e o dashboard.
+  const storedTraffic = data?.opp?.traffic_light;
+  const computedTraffic = signals?.traffic;
+  const syncTraffic = update.mutate;
+  const lastSynced = useRef<string | null>(null);
+  useEffect(() => {
+    if (!computedTraffic || !storedTraffic || computedTraffic === storedTraffic) return;
+    const key = `${id}:${computedTraffic}`;
+    if (lastSynced.current === key) return;
+    lastSynced.current = key;
+    syncTraffic({ traffic_light: computedTraffic });
+  }, [id, computedTraffic, storedTraffic, syncTraffic]);
 
   if (isLoading) return <p className="text-muted-foreground">Carregando…</p>;
   const opp = data?.opp;
   if (!opp) return <p className="text-muted-foreground">Oportunidade não encontrada.</p>;
 
   const items = data?.items ?? [];
-  const totals = items.reduce(
-    (acc, it) => {
-      const r = computeCost(
-        {
-          unitCost: Number(it.unit_cost),
-          quantity: Number(it.quantity),
-          freight: Number(it.freight),
-          taxes: Number(it.taxes),
-          otherCosts: Number(it.other_costs),
-          riskReserve: Number(it.risk_reserve),
-          price: Number(it.proposed_price),
-        },
-        minMargin,
-        goodMargin,
-      );
-      acc.cost += r.totalCost;
-      acc.revenue += r.revenue;
-      acc.profit += r.netProfit;
-      return acc;
-    },
-    { cost: 0, revenue: 0, profit: 0 },
-  );
-  const totalMargin = totals.revenue > 0 ? (totals.profit / totals.revenue) * 100 : 0;
-  const verdict = marginVerdict(totalMargin, minMargin, goodMargin);
-  const allStock = items.length > 0 && items.every((i) => i.stock_confirmed);
+  const { traffic, reasons, totals } = opportunitySignals(opp, items, minMargin, goodMargin);
 
   const set = (k: keyof typeof emptyItem, v: string | boolean) =>
     setItemForm((f) => ({ ...f, [k]: v }) as typeof emptyItem);
@@ -539,24 +531,19 @@ function OpportunityDetail() {
         <aside className="space-y-4">
           <section className="panel p-5">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Semáforo</h2>
-            <p className={`mt-2 text-xl font-semibold ${TRAFFIC[(opp.traffic_light as TrafficKey) ?? "amarelo"].className}`}>
-              {TRAFFIC[(opp.traffic_light as TrafficKey) ?? "amarelo"].emoji}{" "}
-              {TRAFFIC[(opp.traffic_light as TrafficKey) ?? "amarelo"].label}
+            <p className={`mt-2 text-xl font-semibold ${TRAFFIC[traffic].className}`}>
+              {TRAFFIC[traffic].emoji} {TRAFFIC[traffic].label}
             </p>
-            <Select value={opp.traffic_light} onValueChange={(v) => update.mutate({ traffic_light: v })}>
-              <SelectTrigger className="mt-3"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="verde">🟢 Oportunidade boa</SelectItem>
-                <SelectItem value="amarelo">🟡 Atenção</SelectItem>
-                <SelectItem value="vermelho">🔴 Não participar</SelectItem>
-              </SelectContent>
-            </Select>
-            <div className="mt-4 space-y-1 text-xs text-muted-foreground">
-              <p>Margem calculada: <span className={TRAFFIC[verdict.key].className}>{pct(totalMargin)}</span></p>
-              <p>{allStock ? "✅ Estoque confirmado em todos os itens" : "⚠️ Há itens sem estoque confirmado"}</p>
-              <p>{(opp.delivery_days ?? 99) <= 10 ? "⚠️ Prazo de entrega curto" : "✅ Prazo de entrega viável"}</p>
-              <p>{verdict.label}</p>
-            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Calculado automaticamente pela margem (limites em Configurações), confirmação do fornecedor e prazo de entrega.
+            </p>
+            <ul className="mt-3 space-y-1 text-xs">
+              {reasons.map((r) => (
+                <li key={r.text} className={r.ok ? "text-muted-foreground" : "text-warning"}>
+                  {r.ok ? "✅" : "⚠️"} {r.text}
+                </li>
+              ))}
+            </ul>
           </section>
 
           <section className="panel p-5 space-y-3">
