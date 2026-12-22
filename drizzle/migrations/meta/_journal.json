@@ -71,6 +71,13 @@
       "when": 1797955000000,
       "tag": "0009_agente_analise",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797955000001,
+      "tag": "0010_executar_0009_agente_analise",
+      "breakpoints": true
     }
   ]
 }
