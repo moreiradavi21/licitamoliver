@@ -33,8 +33,15 @@
     {
       "idx": 4,
       "version": "7",
-      "when": 1797948000000,
-      "tag": "0004_agente4_resgate",
+      "when": 1797947801526,
+      "tag": "0004_aplicar_migracoes_pendentes",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797949000000,
+      "tag": "0005_agente4_resgate",
       "breakpoints": true
     }
   ]

@@ -1,0 +1,1 @@
+-- Aplica as migrações pendentes já existentes no repositório, sem alterar seu conteúdo.
