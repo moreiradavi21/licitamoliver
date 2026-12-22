@@ -57,6 +57,13 @@
       "when": 1797951000000,
       "tag": "0007_radar_limpeza",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797953467825,
+      "tag": "0008_executar_0007_radar_limpeza_pendente",
+      "breakpoints": true
     }
   ]
 }

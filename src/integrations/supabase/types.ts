@@ -791,11 +791,13 @@ export type Database = {
           created_at: string
           data_fim_propostas: string | null
           data_publicacao: string | null
+          descartado_em: string | null
           id: string
           link_sistema: string | null
           municipio: string | null
           numero_controle_pncp: string
           objeto: string | null
+          oculto: boolean
           opportunity_id: string | null
           orgao_cnpj: string
           orgao_nome: string | null
@@ -816,11 +818,13 @@ export type Database = {
           created_at?: string
           data_fim_propostas?: string | null
           data_publicacao?: string | null
+          descartado_em?: string | null
           id?: string
           link_sistema?: string | null
           municipio?: string | null
           numero_controle_pncp: string
           objeto?: string | null
+          oculto?: boolean
           opportunity_id?: string | null
           orgao_cnpj: string
           orgao_nome?: string | null
@@ -840,11 +844,13 @@ export type Database = {
           created_at?: string
           data_fim_propostas?: string | null
           data_publicacao?: string | null
+          descartado_em?: string | null
           id?: string
           link_sistema?: string | null
           municipio?: string | null
           numero_controle_pncp?: string
           objeto?: string | null
+          oculto?: boolean
           opportunity_id?: string | null
           orgao_cnpj?: string
           orgao_nome?: string | null
