@@ -15,27 +15,25 @@ import {
 
 export type Db = SupabaseClient<Database>;
 
-export async function buscarCore(supabase: Db, userId: string, data: BuscarInput) {
-  const found = new Map<string, { hit: PncpSearchHit; termo: string }>();
-  const falhas: string[] = [];
-  for (const termo of data.termos) {
-    try {
-      for (let pagina = 1; pagina <= 2; pagina++) {
-        const { items, total } = await searchDispensas(termo, pagina, 50);
-        for (const hit of items) {
-          if (hit.cancelado || hit.modalidade_licitacao_id !== "8") continue;
-          if (!found.has(hit.numero_controle_pncp))
-            found.set(hit.numero_controle_pncp, { hit, termo });
-        }
-        if (pagina * 50 >= total) break;
-      }
-    } catch (error) {
-      falhas.push(`${termo}: ${(error as Error).message}`);
-    }
-  }
+export type Achado = { hit: PncpSearchHit; termo: string };
 
+/** Pesquisa um termo no PNCP (até 2 páginas) e junta as dispensas eletrônicas encontradas. */
+export async function pesquisarTermo(termo: string, found: Map<string, Achado>, rotulo = termo) {
+  for (let pagina = 1; pagina <= 2; pagina++) {
+    const { items, total } = await searchDispensas(termo, pagina, 50);
+    for (const hit of items) {
+      if (hit.cancelado || hit.modalidade_licitacao_id !== "8") continue;
+      if (!found.has(hit.numero_controle_pncp))
+        found.set(hit.numero_controle_pncp, { hit, termo: rotulo });
+    }
+    if (pagina * 50 >= total) break;
+  }
+}
+
+/** Aplica os filtros da busca (UF, valor, prazo) e monta as linhas de radar_resultados. */
+export function linhasResultado(userId: string, data: BuscarInput, found: Map<string, Achado>) {
   const now = Date.now();
-  const rows = [...found.values()]
+  return [...found.values()]
     .filter(({ hit }) => {
       if (data.ufs.length && !data.ufs.includes(hit.uf)) return false;
       const valor = hit.valor_total_estimado;
@@ -63,6 +61,32 @@ export async function buscarCore(supabase: Db, userId: string, data: BuscarInput
       link_sistema: hit.link_sistema_origem,
       termo_encontrado: termo,
     }));
+}
+
+export async function buscarCore(supabase: Db, userId: string, data: BuscarInput) {
+  const found = new Map<string, Achado>();
+  const termosFalhos: string[] = [];
+  const erros: string[] = [];
+  for (const termo of data.termos) {
+    try {
+      await pesquisarTermo(termo, found);
+    } catch (error) {
+      termosFalhos.push(termo);
+      erros.push(`${termo}: ${(error as Error).message}`);
+    }
+  }
+
+  // Agente 4 · resgate: refaz os termos que falharam e tenta sinônimos.
+  let resgate: Awaited<ReturnType<typeof import("@/lib/agente4.server").resgatarTermos>> | null = null;
+  if (termosFalhos.length) {
+    const { resgatarTermos } = await import("@/lib/agente4.server");
+    resgate = await resgatarTermos(supabase, userId, termosFalhos, found);
+  }
+  const falhas = resgate
+    ? erros.filter((e) => resgate.semSucesso.some((t) => e.startsWith(`${t}: `)))
+    : erros;
+
+  const rows = linhasResultado(userId, data, found);
 
   let novos = 0;
   if (rows.length) {
@@ -93,10 +117,11 @@ export async function buscarCore(supabase: Db, userId: string, data: BuscarInput
       encontradas: rows.length,
       novas: novos,
       falhas,
+      resgate,
     } as NonNullable<Json>,
   });
 
-  return { encontradas: rows.length, novas: novos, falhas };
+  return { encontradas: rows.length, novas: novos, falhas, resgate };
 }
 
 // ---------------------------------------------------------------------------

@@ -59,7 +59,7 @@ export function useRefreshAgents() {
 
 export async function logEvent(e: {
   userId: string;
-  agente: "radar" | "fornecedores" | "validador";
+  agente: "radar" | "fornecedores" | "validador" | "resgate";
   acao: string;
   descricao: string;
   opportunityId?: string | null;

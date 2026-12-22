@@ -23,7 +23,7 @@ function AgentesPage() {
     <>
       <PageHeader
         title="Agentes"
-        subtitle="1 · acha dispensas no PNCP e classifica · 2 · cota com fornecedores pelo WhatsApp · 3 · confere tudo e te informa."
+        subtitle="1 · acha dispensas no PNCP e classifica · 2 · cota com fornecedores pelo WhatsApp · 3 · confere tudo e te informa · 4 · refaz com sinônimos as buscas que o PNCP derruba."
       />
       {isLoading && <p className="text-sm text-muted-foreground">Carregando…</p>}
       {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
