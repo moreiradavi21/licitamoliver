@@ -72,10 +72,12 @@ export const radarAutomaticoDefinir = createServerFn({ method: "POST" })
     return { ligado: data.ligado };
   });
 
-// Radar automático: roda um ciclo agora (logo depois do Iniciar), com menos análises
-export const radarCicloAgora = createServerFn({ method: "POST" })
+// Radar automático: um passo curto (a página chama em sequência enquanto está aberta)
+export const radarPasso = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { rodarCiclo } = await import("@/lib/agentes-diario.server");
-    return rodarCiclo(context.supabase, context.userId, "Radar automático (início)", 5);
+    const { dentroDoHorario, rodarPasso } = await import("@/lib/agentes-diario.server");
+    if (!dentroDoHorario()) return { foraDoHorario: true as const };
+    const r = await rodarPasso(context.supabase, context.userId, { orcamentoMs: 45_000, maxAnalises: 3 });
+    return { foraDoHorario: false as const, ...r };
   });

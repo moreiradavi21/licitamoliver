@@ -50,6 +50,13 @@
       "when": 1797949000001,
       "tag": "0006_aplicar_0005_agente4_resgate",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797951000000,
+      "tag": "0007_radar_limpeza",
+      "breakpoints": true
     }
   ]
 }

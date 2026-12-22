@@ -5,7 +5,7 @@ type CronRequest = Request & {
   waitUntil?: (promise: Promise<unknown>) => void;
 };
 
-// Radar automático dos agentes. Chamado a cada hora pelo job agendado do Lovable com o
+// Radar automático dos agentes. Chamado a cada 10 minutos pelo job agendado do Lovable com o
 // LOVABLE_CRON_SECRET; só trabalha das 8h às 16h (Manaus) para quem clicou em "Iniciar".
 export const Route = createFileRoute("/api/public/agentes-diario")({
   server: {
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/api/public/agentes-diario")({
           console.log(
             out.foraDoHorario
               ? "[agentes-diario] Fora do horário (8h às 16h de Manaus): nada a fazer."
-              : `[agentes-diario] Ciclo concluído para ${out.resumos.length} usuário(s).`,
+              : `[agentes-diario] Passo concluído para ${out.resumos.length} usuário(s).`,
           );
         })().catch((error: unknown) => {
           console.error("[agentes-diario] Falha na rotina em segundo plano:", error);

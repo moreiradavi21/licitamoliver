@@ -10,7 +10,7 @@ export function useAgentData() {
     queryFn: async () => {
       const [buscas, resultados, opps, suppliers, links, cotacoes, precos, eventos, settings, profile, config] = await Promise.all([
         supabase.from("radar_buscas").select("*").order("created_at"),
-        supabase.from("radar_resultados").select("*").order("data_fim_propostas", { ascending: true }).limit(500),
+        supabase.from("radar_resultados").select("*").eq("oculto", false).order("created_at", { ascending: false }).limit(1000),
         supabase.from("opportunities").select("*").not("triagem_ia", "is", null).is("archived_at", null).order("dispute_at", { ascending: true }),
         supabase.from("suppliers").select("*").order("legal_name"),
         supabase.from("fornecedores_nichos").select("*"),
