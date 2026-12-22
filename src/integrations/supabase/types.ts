@@ -56,6 +56,31 @@ export type Database = {
           },
         ]
       }
+      agentes_config: {
+        Row: {
+          iniciado_em: string | null
+          radar_automatico: boolean
+          ultima_execucao: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          iniciado_em?: string | null
+          radar_automatico?: boolean
+          ultima_execucao?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          iniciado_em?: string | null
+          radar_automatico?: boolean
+          ultima_execucao?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       cotacao_itens: {
         Row: {
           cotacao_id: string
@@ -107,6 +132,8 @@ export type Database = {
           canal: string
           created_at: string
           enviada_em: string | null
+          envio_automatico: boolean
+          erro_envio: string | null
           frete: number
           id: string
           mensagem: string
@@ -118,12 +145,15 @@ export type Database = {
           supplier_id: string
           updated_at: string
           user_id: string
+          wa_message_id: string | null
         }
         ComputedFields: never
         Insert: {
           canal?: string
           created_at?: string
           enviada_em?: string | null
+          envio_automatico?: boolean
+          erro_envio?: string | null
           frete?: number
           id?: string
           mensagem?: string
@@ -135,11 +165,14 @@ export type Database = {
           supplier_id: string
           updated_at?: string
           user_id: string
+          wa_message_id?: string | null
         }
         Update: {
           canal?: string
           created_at?: string
           enviada_em?: string | null
+          envio_automatico?: boolean
+          erro_envio?: string | null
           frete?: number
           id?: string
           mensagem?: string
@@ -151,6 +184,7 @@ export type Database = {
           supplier_id?: string
           updated_at?: string
           user_id?: string
+          wa_message_id?: string | null
         }
         Relationships: [
           {
@@ -921,11 +955,13 @@ export type Database = {
           email: string | null
           frete_bh: string | null
           garantia: string | null
+          google_place_id: string | null
           had_problems: boolean
           id: string
           issues_invoice: boolean
           legal_name: string
           notes: string | null
+          origem: string
           quantidade_minima: number | null
           rating_aftersales: number
           rating_deadline: number
@@ -958,11 +994,13 @@ export type Database = {
           email?: string | null
           frete_bh?: string | null
           garantia?: string | null
+          google_place_id?: string | null
           had_problems?: boolean
           id?: string
           issues_invoice?: boolean
           legal_name: string
           notes?: string | null
+          origem?: string
           quantidade_minima?: number | null
           rating_aftersales?: number
           rating_deadline?: number
@@ -994,11 +1032,13 @@ export type Database = {
           email?: string | null
           frete_bh?: string | null
           garantia?: string | null
+          google_place_id?: string | null
           had_problems?: boolean
           id?: string
           issues_invoice?: boolean
           legal_name?: string
           notes?: string | null
+          origem?: string
           quantidade_minima?: number | null
           rating_aftersales?: number
           rating_deadline?: number
@@ -1019,6 +1059,67 @@ export type Database = {
           whatsapp?: string | null
         }
         Relationships: []
+      }
+      whatsapp_mensagens: {
+        Row: {
+          arquivo_nome: string | null
+          arquivo_tipo: string | null
+          cotacao_id: string | null
+          created_at: string
+          de: string
+          id: string
+          leitura: NonNullable<Json>
+          supplier_id: string | null
+          texto: string | null
+          tipo: string
+          user_id: string
+          wa_message_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          arquivo_nome?: string | null
+          arquivo_tipo?: string | null
+          cotacao_id?: string | null
+          created_at?: string
+          de: string
+          id?: string
+          leitura?: NonNullable<Json>
+          supplier_id?: string | null
+          texto?: string | null
+          tipo: string
+          user_id: string
+          wa_message_id: string
+        }
+        Update: {
+          arquivo_nome?: string | null
+          arquivo_tipo?: string | null
+          cotacao_id?: string | null
+          created_at?: string
+          de?: string
+          id?: string
+          leitura?: NonNullable<Json>
+          supplier_id?: string | null
+          texto?: string | null
+          tipo?: string
+          user_id?: string
+          wa_message_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_mensagens_cotacao_id_fkey"
+            columns: ["cotacao_id"]
+            isOneToOne: false
+            referencedRelation: "cotacoes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_mensagens_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {

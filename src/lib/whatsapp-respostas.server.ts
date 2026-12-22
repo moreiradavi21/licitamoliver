@@ -187,7 +187,7 @@ async function processarMensagem(supabase: Db, m: WaMessage) {
     const leitura = await lerOrcamento(conteudo);
     await supabase
       .from("whatsapp_mensagens")
-      .update({ leitura: (leitura ?? {}) as Json })
+      .update({ leitura: (leitura ?? {}) as NonNullable<Json> })
       .eq("id", salva.id);
     const precos = (leitura?.itens ?? []).filter((x) => Number(x.preco_unitario) > 0);
     if (!leitura?.tem_orcamento || !precos.length) continue;
