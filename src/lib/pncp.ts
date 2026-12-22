@@ -62,7 +62,11 @@ export interface PncpArquivo {
 }
 
 async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, { headers: { Accept: "application/json" } });
+  // Sem resposta em 20 s, desiste: uma chamada presa não pode travar a rodada inteira.
+  const response = await fetch(url, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(20_000),
+  });
   if (response.status === 204) return [] as unknown as T;
   if (!response.ok) throw new Error(`PNCP respondeu ${response.status} em ${new URL(url).pathname}`);
   return (await response.json()) as T;
@@ -122,7 +126,7 @@ const MAX_PDF_BYTES = 15 * 1024 * 1024;
 
 /** Lê o PDF direto do PNCP para a memória do servidor e devolve em base64 (ou null se não for PDF). */
 export async function fetchPdfBase64(url: string): Promise<string | null> {
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(25_000) });
   if (!response.ok) return null;
   const declared = Number(response.headers.get("content-length") ?? 0);
   if (declared > MAX_PDF_BYTES) return null;

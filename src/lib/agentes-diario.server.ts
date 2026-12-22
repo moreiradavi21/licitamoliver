@@ -17,6 +17,8 @@ export const HORA_INICIO = 8;
 export const HORA_FIM = 16;
 /** Intervalo mínimo entre duas execuções da mesma busca por nicho. */
 const INTERVALO_BUSCA_MIN = 20;
+/** Tentativas de análise automática antes de deixar a dispensa para análise manual. */
+const MAX_TENTATIVAS = 3;
 
 const fmtData = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Manaus",
@@ -90,7 +92,7 @@ export async function rodarRadarAutomatico(supabase: Db, agora = new Date()) {
   const resumos: ResumoPasso[] = [];
   for (const c of configs ?? []) {
     try {
-      resumos.push(await rodarPasso(supabase, c.user_id, { orcamentoMs: 22_000, maxAnalises: 2 }));
+      resumos.push(await rodarPasso(supabase, c.user_id, { orcamentoMs: 25_000, maxAnalises: 1, contarAntes: false }));
     } catch (e) {
       console.error(`[agentes] passo falhou para ${c.user_id}:`, e);
     }
@@ -106,7 +108,7 @@ export async function rodarRadarAutomatico(supabase: Db, agora = new Date()) {
 export async function rodarPasso(
   supabase: Db,
   userId: string,
-  opts: { orcamentoMs: number; maxAnalises: number; buscar?: boolean },
+  opts: { orcamentoMs: number; maxAnalises: number; buscar?: boolean; contarAntes?: boolean },
 ): Promise<ResumoPasso> {
   const inicio = Date.now();
   const temTempo = (reserva = 0) => Date.now() - inicio + reserva < opts.orcamentoMs;
@@ -158,18 +160,30 @@ export async function rodarPasso(
 
   // Agente 2 · Análise: analisa as novas, a de prazo mais próximo primeiro.
   const limite = new Date().toISOString();
+  // Quem já falhou 3 vezes sai da fila automática (uma dispensa presa não segura as outras).
   const { data: fila, count } = await supabase
     .from("radar_resultados")
-    .select("id", { count: "exact" })
+    .select("id, tentativas", { count: "exact" })
     .eq("user_id", userId)
     .eq("status", "novo")
     .eq("oculto", false)
+    .lt("tentativas", MAX_TENTATIVAS)
     .gt("data_fim_propostas", limite)
+    .order("tentativas", { ascending: true })
     .order("data_fim_propostas", { ascending: true })
     .limit(opts.maxAnalises);
   r.pendentes = count ?? 0;
-  for (const item of fila ?? []) {
-    if (!temTempo(8000)) break;
+  for (const [i, item] of (fila ?? []).entries()) {
+    // A primeira análise do passo sempre roda; as demais só se ainda houver tempo.
+    if (i > 0 && !temTempo(50_000)) break;
+    // Na página, conta a tentativa antes: se a chamada travar e for cortada, ela ainda conta.
+    // No job agendado o servidor pode cortar a rodada por tempo; aí só conta erro de verdade.
+    const contarAntes = opts.contarAntes ?? true;
+    if (contarAntes)
+      await supabase
+        .from("radar_resultados")
+        .update({ tentativas: item.tentativas + 1 })
+        .eq("id", item.id);
     try {
       const out = await analisarCore(supabase, userId, { resultadoId: item.id });
       r.analisadas++;
@@ -178,7 +192,12 @@ export async function rodarPasso(
       if (out.triagem?.cor === "amarelo") r.amarelas++;
       if (out.triagem?.cor === "vermelho") r.vermelhas++;
     } catch (e) {
-      r.falhas.push(`análise: ${(e as Error).message}`);
+      const msg = (e as Error).name === "TimeoutError" ? "PNCP ou IA não responderam a tempo" : (e as Error).message;
+      r.falhas.push(`análise: ${msg}`);
+      await supabase
+        .from("radar_resultados")
+        .update({ ultimo_erro: msg, ...(contarAntes ? {} : { tentativas: item.tentativas + 1 }) })
+        .eq("id", item.id);
     }
   }
   if (r.vermelhas) await descartarVermelhas(supabase, userId);

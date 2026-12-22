@@ -81,8 +81,8 @@ export const radarPasso = createServerFn({ method: "POST" })
     const { dentroDoHorario, rodarPasso } = await import("@/lib/agentes-diario.server");
     const foraDoHorario = !dentroDoHorario();
     const r = await rodarPasso(context.supabase, context.userId, {
-      orcamentoMs: 45_000,
-      maxAnalises: 3,
+      orcamentoMs: 100_000,
+      maxAnalises: 2,
       buscar: data.comBusca && !foraDoHorario,
     });
     return { foraDoHorario, ...r };
