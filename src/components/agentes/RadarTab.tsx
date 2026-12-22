@@ -372,6 +372,12 @@ export function RadarTab({ data }: { data: AgentData }) {
                       <td className="max-w-md py-2 pr-3">
                         <p className="font-medium">{r.titulo}</p>
                         <p className="line-clamp-2 text-xs text-muted-foreground">{r.objeto}</p>
+                        {r.status === "novo" && r.tentativas >= 3 && (
+                          <p className="mt-1 text-xs text-amber-500">
+                            O agente 2 tentou 3 vezes e não conseguiu ({r.ultimo_erro ?? "sem resposta"}). Use "Analisar e
+                            incluir" para tentar de novo.
+                          </p>
+                        )}
                         {opp?.triagem_motivo && cor && (
                           <p className={`mt-1 text-xs ${TRAFFIC[cor].className}`}>
                             {TRAFFIC[cor].emoji} {opp.triagem_motivo}
