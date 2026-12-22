@@ -12,7 +12,7 @@ export const radarBuscar = createServerFn({ method: "POST" })
     return buscarCore(context.supabase, context.userId, data);
   });
 
-// Agente 1 · Análise: lê TR/aviso no PNCP, cria a oportunidade e faz a triagem
+// Agente 2 · Análise: lê TR/aviso no PNCP, cria a oportunidade e faz a triagem
 export const radarAnalisar = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => analisarSchema.parse(data))
@@ -21,16 +21,16 @@ export const radarAnalisar = createServerFn({ method: "POST" })
     return analisarCore(context.supabase, context.userId, data);
   });
 
-// Agente 2 · cota agora uma oportunidade (prepara e, nas verdes com API configurada, envia)
+// Agente 3 · cota agora uma oportunidade (prepara e, nas verdes com API configurada, envia)
 export const agente2Cotar = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => z.object({ opportunityId: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     const { cotarOportunidade } = await import("@/lib/agente2.server");
-    return cotarOportunidade(context.supabase, context.userId, data.opportunityId, "Agente 2");
+    return cotarOportunidade(context.supabase, context.userId, data.opportunityId, "Agente 3");
   });
 
-// Agente 2 · define o nicho das oportunidades sem nicho (busca, texto ou IA)
+// Agente 3 · define o nicho das oportunidades sem nicho (busca, texto ou IA)
 export const agente2PreencherNichos = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -73,11 +73,17 @@ export const radarAutomaticoDefinir = createServerFn({ method: "POST" })
   });
 
 // Radar automático: um passo curto (a página chama em sequência enquanto está aberta)
+// Com o radar ligado e dentro do horário, também busca; a análise (agente 2) roda sempre.
 export const radarPasso = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((data: unknown) => z.object({ comBusca: z.boolean() }).parse(data))
+  .handler(async ({ data, context }) => {
     const { dentroDoHorario, rodarPasso } = await import("@/lib/agentes-diario.server");
-    if (!dentroDoHorario()) return { foraDoHorario: true as const };
-    const r = await rodarPasso(context.supabase, context.userId, { orcamentoMs: 45_000, maxAnalises: 3 });
-    return { foraDoHorario: false as const, ...r };
+    const foraDoHorario = !dentroDoHorario();
+    const r = await rodarPasso(context.supabase, context.userId, {
+      orcamentoMs: 45_000,
+      maxAnalises: 3,
+      buscar: data.comBusca && !foraDoHorario,
+    });
+    return { foraDoHorario, ...r };
   });

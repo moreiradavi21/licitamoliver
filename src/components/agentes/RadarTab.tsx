@@ -41,36 +41,41 @@ export function RadarTab({ data }: { data: AgentData }) {
   // Com o radar ligado e a página aberta, roda passos curtos em sequência (8h às 16h).
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+  // Com a página aberta, roda passos curtos em sequência:
+  // o agente 2 (Análise) analisa sempre o que está em "Novas"; o agente 1 (Radar) só busca
+  // com o radar automático ligado, das 8h às 16h (Manaus).
+  const [analise, setAnalise] = useState<string | null>(null);
+  const automaticoRef = useRef(automatico);
+  automaticoRef.current = automatico;
   useEffect(() => {
-    if (!automatico) {
-      setGirando(null);
-      return;
-    }
     let ativo = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const rodar = async () => {
       if (!ativo) return;
-      let espera = 15_000;
+      const comBusca = automaticoRef.current;
+      let espera = comBusca ? 15_000 : 60_000;
       try {
-        setGirando("Procurando e analisando…");
-        const r = await passo();
-        if (r.foraDoHorario) {
-          setGirando("Fora do horário (8h às 16h de Manaus). Volta sozinho no próximo dia útil.");
-          espera = 5 * 60_000;
-        } else {
-          const feito = [
-            r.buscou && `buscou "${r.buscou}" (${r.novas} novas)`,
-            r.analisadas && `analisou ${r.analisadas}`,
-            r.rascunhos && `${r.rascunhos} mensagens prontas`,
-          ].filter(Boolean);
+        setGirando(comBusca ? "Procurando…" : null);
+        const r = await passo({ data: { comBusca } });
+        if (comBusca)
           setGirando(
-            `${feito.length ? `Última rodada: ${feito.join(", ")}. ` : ""}Faltam ${r.pendentes} para analisar.`,
+            r.foraDoHorario
+              ? "Busca parada fora do horário (8h às 16h de Manaus). Volta sozinha no próximo dia útil."
+              : r.buscou
+                ? `Última busca: "${r.buscou}" (${r.novas} novas).`
+                : "Buscas em dia. A próxima roda em alguns minutos.",
           );
-          if (!feito.length && !r.pendentes) espera = 60_000;
-        }
+        setAnalise(
+          r.pendentes
+            ? `Analisando sozinho: ${r.analisadas ? `acabou de analisar ${r.analisadas}, ` : ""}faltam ${r.pendentes}.`
+            : r.analisadas
+              ? `Analisou ${r.analisadas}. Nada mais na fila.`
+              : "Nada na fila para analisar.",
+        );
+        if (r.pendentes) espera = 3_000;
         refreshRef.current();
       } catch (e) {
-        setGirando(`Rodada falhou: ${(e as Error).message}. Tentando de novo em 1 minuto.`);
+        setAnalise(`Rodada falhou: ${(e as Error).message}. Tentando de novo em 1 minuto.`);
         espera = 60_000;
       }
       if (ativo) timer = setTimeout(rodar, espera);
@@ -80,7 +85,7 @@ export function RadarTab({ data }: { data: AgentData }) {
       ativo = false;
       if (timer) clearTimeout(timer);
     };
-  }, [automatico, passo]);
+  }, [passo]);
 
   const alternarAutomatico = async () => {
     setLigando(true);
@@ -163,9 +168,9 @@ export function RadarTab({ data }: { data: AgentData }) {
         const sin = Object.entries(r.resgate.porSinonimo).map(([t, s]) => `"${t}" → ${s.join(", ")}`);
         const ok = [...r.resgate.repetidos, ...sin];
         if (ok.length)
-          toast.info(`Agente 4 refez as buscas que o PNCP derrubou: ${ok.join("; ")}.`);
+          toast.info(`Agente 5 refez as buscas que o PNCP derrubou: ${ok.join("; ")}.`);
       }
-      if (r.falhas.length) toast.warning(`Nem o agente 4 conseguiu pesquisar: ${r.falhas.join("; ")}`);
+      if (r.falhas.length) toast.warning(`Nem o agente 5 conseguiu pesquisar: ${r.falhas.join("; ")}`);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -193,11 +198,6 @@ export function RadarTab({ data }: { data: AgentData }) {
       });
       refresh();
     }
-  };
-
-  const analisarVarios = async () => {
-    const fila = visiveis.filter((r) => r.status === "novo").slice(0, 10);
-    for (const r of fila) await analisarUm(r.id);
   };
 
   const descartar = async (id: string) => {
@@ -229,13 +229,13 @@ export function RadarTab({ data }: { data: AgentData }) {
       <section className="panel flex flex-wrap items-center justify-between gap-3 p-5">
         <div className="space-y-1">
           <h2 className="flex items-center gap-2 font-semibold">
-            Radar automático
+            Agente 1 · Radar automático
             <Badge variant={automatico ? "default" : "outline"}>{automatico ? "ligado" : "desligado"}</Badge>
           </h2>
           <p className="text-sm text-muted-foreground">
             Depois do Iniciar, o agente gira das 8h às 16h (Manaus): roda as buscas por nicho sem parar e analisa sozinho
             as dispensas novas. Vermelhas vão para Descartadas e saem do sistema depois de um dia útil; amarelas ficam em
-            Incluídas por até 2 dias; verdes vão para o agente 2, que deixa as mensagens aos fornecedores prontas. Novas
+            Incluídas por até 2 dias; verdes vão para o agente 3 (Fornecedores), que deixa as mensagens prontas. Novas
             que não foram analisadas saem da lista no dia seguinte.
           </p>
           {automatico && girando && (
@@ -325,11 +325,17 @@ export function RadarTab({ data }: { data: AgentData }) {
       <section className="panel space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-semibold">Dispensas encontradas</h2>
+            <h2 className="font-semibold">Dispensas encontradas · Agente 2 · Análise</h2>
             <p className="text-sm text-muted-foreground">
-              "Analisar e incluir" lê o TR ou aviso direto do PNCP (nada é baixado no seu computador), cria a
-              oportunidade com os itens e classifica em verde, amarelo ou vermelho.
+              O agente 2 analisa sozinho tudo o que cai aqui: lê o TR ou aviso direto do PNCP (nada é baixado no seu
+              computador), cria a oportunidade com os itens, classifica em verde, amarelo ou vermelho e manda as verdes
+              para o agente 3. Começa pelas de prazo mais curto.
             </p>
+            {analise && (
+              <p className="mt-1 flex items-center gap-2 text-xs text-primary">
+                <Loader2 className="size-3 animate-spin" /> {analise}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             {(["novo", "importado", "descartado"] as const).map((s) => (
@@ -337,11 +343,7 @@ export function RadarTab({ data }: { data: AgentData }) {
                 {s === "novo" ? "Novas" : s === "importado" ? "Incluídas" : "Descartadas"} ({contagem(s)})
               </Button>
             ))}
-            {filtro === "novo" && contagem("novo") > 0 && (
-              <Button size="sm" variant="secondary" onClick={analisarVarios} disabled={analisando.size > 0}>
-                <Sparkles className="size-4" /> Analisar as {Math.min(10, contagem("novo"))} primeiras
-              </Button>
-            )}
+
           </div>
         </div>
         {resultados.length === 0 ? (
@@ -457,7 +459,7 @@ export function RadarTab({ data }: { data: AgentData }) {
                   ))}
                 </SelectContent>
               </Select>
-              <p className="mt-1 text-xs text-muted-foreground">O agente 2 usa o nicho para escolher os fornecedores.</p>
+              <p className="mt-1 text-xs text-muted-foreground">O agente 3 usa o nicho para escolher os fornecedores.</p>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <div>

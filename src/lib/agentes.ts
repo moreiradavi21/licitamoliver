@@ -23,9 +23,10 @@ export const COTACAO_STATUS: Record<string, { label: string; className: string }
 
 export const AGENTES = {
   radar: { nome: "Agente 1 · Radar PNCP", curto: "Radar" },
-  fornecedores: { nome: "Agente 2 · Fornecedores", curto: "Fornecedores" },
-  validador: { nome: "Agente 3 · Validação", curto: "Validação" },
-  resgate: { nome: "Agente 4 · Resgate de buscas", curto: "Resgate" },
+  analise: { nome: "Agente 2 · Análise", curto: "Análise" },
+  fornecedores: { nome: "Agente 3 · Fornecedores", curto: "Fornecedores" },
+  validador: { nome: "Agente 4 · Validação", curto: "Validação" },
+  resgate: { nome: "Agente 5 · Resgate de buscas", curto: "Resgate" },
 } as const;
 
 /** Só dígitos, com DDI 55 quando faltar. */

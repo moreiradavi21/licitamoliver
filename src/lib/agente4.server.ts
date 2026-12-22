@@ -1,7 +1,7 @@
-// Agente 4 · Resgate de buscas.
+// Agente 5 · Resgate de buscas.
 // Quando o PNCP falha num termo (ex.: erro 520), repete o termo depois de uma pausa e,
 // se ainda falhar, pesquisa com sinônimos. O que achar entra no radar como uma busca normal
-// (mesma análise, mesmo farol, mesmo agente 2), sem duplicar dispensas.
+// (mesma análise, mesmo farol, mesmo agente 3), sem duplicar dispensas.
 import type { Json } from "@/integrations/supabase/types";
 import { pesquisarTermo, type Achado, type Db } from "@/lib/agentes-core.server";
 
