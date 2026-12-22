@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { modalidadeDe } from "@/lib/modalidades";
 import { supabase } from "@/integrations/supabase/client";
 import { useSettings, useUserId } from "@/hooks/use-user";
 import { PageHeader } from "@/components/AppLayout";
@@ -291,7 +292,7 @@ function OpportunityDetail() {
         <ArrowLeft className="size-4" /> Voltar
       </Link>
       <PageHeader
-        title={`Dispensa ${opp.number}`}
+        title={`${modalidadeDe(opp.modalidade_id).curto} ${opp.number}`}
         subtitle={opp.agency ?? "Órgão não informado"}
         action={
           <div className="flex gap-2">

@@ -11,7 +11,7 @@ export const Route = createFileRoute("/_authenticated/agentes")({
   head: () => ({
     meta: [
       { title: "Agentes · Licita360" },
-      { name: "description", content: "Radar de dispensas no PNCP, cotação com fornecedores e validação." },
+      { name: "description", content: "Radar de licitações no PNCP, cotação com fornecedores e validação." },
     ],
   }),
   component: AgentesPage,
@@ -23,13 +23,13 @@ function AgentesPage() {
     <>
       <PageHeader
         title="Agentes"
-        subtitle="1 · Radar: acha dispensas no PNCP · 2 · Análise: lê e classifica sozinho tudo o que cai em Dispensas encontradas · 3 · Fornecedores: prepara as cotações das verdes · 4 · Validação: confere tudo e te informa · 5 · Resgate: refaz com sinônimos as buscas que o PNCP derruba."
+        subtitle="1 · Radar: acha dispensas, pregões e concorrências no PNCP · 2 · Análise: lê e classifica as contratações encontradas · 3 · Fornecedores: prepara as cotações das verdes · 4 · Validação: confere tudo e te informa · 5 · Resgate: refaz com sinônimos as buscas que o PNCP derruba."
       />
       {isLoading && <p className="text-sm text-muted-foreground">Carregando…</p>}
       {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
       {data && (
         <Tabs defaultValue="radar" className="space-y-4">
-          <TabsList>
+          <TabsList className="max-w-full justify-start overflow-x-auto">
             <TabsTrigger value="radar">
               <Radar className="mr-2 size-4" /> 1 · Radar PNCP e 2 · Análise
             </TabsTrigger>

@@ -19,6 +19,7 @@ export interface PncpSearchHit {
   data_fim_vigencia: string | null;
   link_sistema_origem: string | null;
   modalidade_licitacao_id: string;
+  situacao_nome: string | null;
   cancelado: boolean;
 }
 
@@ -61,19 +62,41 @@ export interface PncpArquivo {
   statusAtivo: boolean;
 }
 
-async function getJson<T>(url: string): Promise<T> {
-  // Sem resposta em 20 s, desiste: uma chamada presa não pode travar a rodada inteira.
+async function getJson<T>(url: string, limiteMs = 20_000): Promise<T> {
+  // Sem resposta no limite, desiste: uma chamada presa não pode travar a rodada inteira.
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(limiteMs),
   });
   if (response.status === 204) return [] as unknown as T;
   if (!response.ok) throw new Error(`PNCP respondeu ${response.status} em ${new URL(url).pathname}`);
   return (await response.json()) as T;
 }
 
-/** Busca dispensas (modalidade 8) com propostas abertas que mencionem o termo. */
-export async function searchDispensas(termo: string, pagina = 1, tamanho = 50) {
+const TENTATIVAS = 5;
+/** Tempo total de uma consulta, somando as tentativas. */
+const TEMPO_MAXIMO_MS = 10_000;
+
+/** A busca por palavra do PNCP cai com frequência, em menos de 1 s: repete com pausas curtas. */
+async function getJsonInsistente<T>(url: string): Promise<T> {
+  const fim = Date.now() + TEMPO_MAXIMO_MS;
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      return await getJson<T>(url, Math.max(1000, fim - Date.now()));
+    } catch (error) {
+      if (tentativa >= TENTATIVAS || Date.now() + tentativa * 700 >= fim) throw error;
+      await new Promise((resolve) => setTimeout(resolve, tentativa * 700));
+    }
+  }
+}
+
+/** Busca contratações de uma modalidade, com propostas abertas, que mencionem o termo. */
+export async function searchContratacoes(
+  termo: string,
+  modalidade: string,
+  pagina = 1,
+  tamanho = 50,
+) {
   const params = new URLSearchParams({
     q: termo,
     tipos_documento: "edital",
@@ -81,9 +104,11 @@ export async function searchDispensas(termo: string, pagina = 1, tamanho = 50) {
     pagina: String(pagina),
     tam_pagina: String(tamanho),
     status: "recebendo_proposta",
-    modalidades: "8",
+    modalidades: modalidade,
   });
-  const data = await getJson<{ items?: PncpSearchHit[]; total?: number }>(`${PNCP}/api/search/?${params}`);
+  const data = await getJsonInsistente<{ items?: PncpSearchHit[]; total?: number }>(
+    `${PNCP}/api/search/?${params}`,
+  );
   return { items: data.items ?? [], total: data.total ?? 0 };
 }
 

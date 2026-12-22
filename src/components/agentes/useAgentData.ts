@@ -1,6 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
+/** Máximo de linhas que o banco devolve por consulta. */
+export const LIMITE_RESULTADOS = 1000;
+
 export const AGENT_DATA_KEY = ["agent-data"] as const;
 
 /** Tudo o que os três agentes precisam, numa só consulta. */
@@ -8,9 +11,11 @@ export function useAgentData() {
   return useQuery({
     queryKey: AGENT_DATA_KEY,
     queryFn: async () => {
-      const [buscas, resultados, opps, suppliers, links, cotacoes, precos, eventos, settings, profile, config] = await Promise.all([
+      const [buscas, novos, tratados, opps, suppliers, links, cotacoes, precos, eventos, settings, profile, config] = await Promise.all([
         supabase.from("radar_buscas").select("*").order("created_at"),
-        supabase.from("radar_resultados").select("*").eq("oculto", false).order("created_at", { ascending: false }).limit(1000),
+        // Duas consultas: muitas novas não podem empurrar as incluídas para fora do limite.
+        supabase.from("radar_resultados").select("*").eq("oculto", false).eq("status", "novo").order("created_at", { ascending: false }).limit(LIMITE_RESULTADOS),
+        supabase.from("radar_resultados").select("*").eq("oculto", false).neq("status", "novo").order("created_at", { ascending: false }).limit(LIMITE_RESULTADOS),
         supabase.from("opportunities").select("*").not("triagem_ia", "is", null).is("archived_at", null).order("dispute_at", { ascending: true }),
         supabase.from("suppliers").select("*").order("legal_name"),
         supabase.from("fornecedores_nichos").select("*"),
@@ -21,7 +26,7 @@ export function useAgentData() {
         supabase.from("profiles").select("company").maybeSingle(),
         supabase.from("agentes_config").select("*").maybeSingle(),
       ]);
-      for (const r of [buscas, resultados, opps, suppliers, links, cotacoes, precos, eventos]) if (r.error) throw r.error;
+      for (const r of [buscas, novos, tratados, opps, suppliers, links, cotacoes, precos, eventos]) if (r.error) throw r.error;
       const oppIds = (opps.data ?? []).map((o) => o.id);
       const items = oppIds.length
         ? await supabase.from("opportunity_items").select("*").in("opportunity_id", oppIds).order("created_at")
@@ -29,7 +34,7 @@ export function useAgentData() {
       if (items.error) throw items.error;
       return {
         buscas: buscas.data ?? [],
-        resultados: resultados.data ?? [],
+        resultados: [...(novos.data ?? []), ...(tratados.data ?? [])],
         opportunities: opps.data ?? [],
         items: items.data ?? [],
         suppliers: suppliers.data ?? [],

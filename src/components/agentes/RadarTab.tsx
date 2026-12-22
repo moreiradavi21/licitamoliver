@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useNicheCatalog } from "@/components/NicheFields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,10 +19,15 @@ import { supabase } from "@/integrations/supabase/client";
 import { radarAnalisar, radarAutomaticoDefinir, radarBuscar, radarPasso } from "@/lib/agentes.functions";
 import type { RadarBusca } from "@/lib/agentes";
 import { brl, dateTimeBR, TRAFFIC, type TrafficKey } from "@/lib/domain";
+import { MODALIDADES, modalidadeDe } from "@/lib/modalidades";
 import { linkPncp } from "@/lib/pncp";
-import { useRefreshAgents, type AgentData } from "./useAgentData";
+import { CategoriasDialog } from "./CategoriasDialog";
+import { LIMITE_RESULTADOS, useRefreshAgents, type AgentData } from "./useAgentData";
 
-const emptyForm = { nome: "", termos: "", nicho_id: "none", ufs: "", valor_minimo: "", valor_maximo: "", ativo: true };
+const emptyForm = { nome: "", termos: "", nicho_id: "none", ufs: "", valor_minimo: "", valor_maximo: "", ativo: true, modalidades: ["8"] as string[], excluir: "", so_materiais: false, analise_automatica: true };
+
+/** Linhas mostradas por vez na tabela. */
+const POR_PAGINA = 100;
 
 const splitList = (value: string) =>
   [...new Set(value.split(/[,;\n]/).map((t) => t.trim()).filter((t) => t.length >= 2))];
@@ -109,10 +115,22 @@ export function RadarTab({ data }: { data: AgentData }) {
   const nichoNome = (id: string | null) => catalog.data?.niches.find((n) => n.id === id)?.nome ?? null;
   const oppById = useMemo(() => new Map(data.opportunities.map((o) => [o.id, o])), [data.opportunities]);
   const visiveis = data.resultados.filter((r) => !r.oculto);
+  const [modalidade, setModalidade] = useState("todas");
+  const [buscaId, setBuscaId] = useState("todas");
+  const [mostrar, setMostrar] = useState(POR_PAGINA);
+  const [categorias, setCategorias] = useState(false);
   const resultados = visiveis
-    .filter((r) => r.status === filtro)
+    .filter(
+      (r) =>
+        r.status === filtro &&
+        (modalidade === "todas" || r.modalidade_id === modalidade) &&
+        (buscaId === "todas" || r.busca_id === buscaId),
+    )
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const contagem = (s: string) => visiveis.filter((r) => r.status === s).length;
+  const contagem = (s: string) => {
+    const n = visiveis.filter((r) => r.status === s).length;
+    return n >= LIMITE_RESULTADOS ? `${n}+` : n;
+  };
 
   const save = useMutation({
     mutationFn: async () => {
@@ -130,11 +148,27 @@ export function RadarTab({ data }: { data: AgentData }) {
         valor_minimo: form.valor_minimo ? Number(form.valor_minimo) : null,
         valor_maximo: form.valor_maximo ? Number(form.valor_maximo) : null,
         ativo: form.ativo,
+        modalidades: form.modalidades,
+        excluir: splitList(form.excluir),
+        so_materiais: form.so_materiais,
+        analise_automatica: form.analise_automatica,
+        proximo_passo: 0,
       };
+      if (!payload.modalidades.length) throw new Error("Marque ao menos uma modalidade");
+      if (payload.termos.length > 20) throw new Error("Use no máximo 20 termos por busca");
       const { error } = editing
         ? await supabase.from("radar_buscas").update(payload).eq("id", editing)
         : await supabase.from("radar_buscas").insert(payload);
       if (error) throw error;
+      // O que já está em Novas segue a escolha atual da busca.
+      if (editing) {
+        const { error: filaError } = await supabase
+          .from("radar_resultados")
+          .update({ analise_automatica: payload.analise_automatica })
+          .eq("busca_id", editing)
+          .eq("status", "novo");
+        if (filaError) throw filaError;
+      }
     },
     onSuccess: () => {
       toast.success("Busca salva");
@@ -145,7 +179,7 @@ export function RadarTab({ data }: { data: AgentData }) {
   });
 
   const remove = async (id: string) => {
-    if (!confirm("Excluir esta busca? As dispensas já encontradas continuam na lista.")) return;
+    if (!confirm("Excluir esta busca? As contratações já encontradas continuam na lista.")) return;
     const { error } = await supabase.from("radar_buscas").delete().eq("id", id);
     if (error) toast.error(error.message);
     refresh();
@@ -153,24 +187,43 @@ export function RadarTab({ data }: { data: AgentData }) {
 
   const rodar = async (b: RadarBusca) => {
     setRodando(b.id);
+    let encontradas = 0;
+    let novas = 0;
+    const falhas: string[] = [];
+    const refeitas: string[] = [];
     try {
-      const r = await buscar({
-        data: {
-          buscaId: b.id,
-          termos: b.termos,
-          ufs: b.ufs,
-          valorMinimo: b.valor_minimo,
-          valorMaximo: b.valor_maximo,
-        },
-      });
-      toast.success(`${b.nome}: ${r.encontradas} dispensas abertas, ${r.novas} novas.`);
-      if (r.resgate) {
-        const sin = Object.entries(r.resgate.porSinonimo).map(([t, s]) => `"${t}" → ${s.join(", ")}`);
-        const ok = [...r.resgate.repetidos, ...sin];
-        if (ok.length)
-          toast.info(`Agente 5 refez as buscas que o PNCP derrubou: ${ok.join("; ")}.`);
-      }
-      if (r.falhas.length) toast.warning(`Nem o agente 5 conseguiu pesquisar: ${r.falhas.join("; ")}`);
+      // Buscas grandes voltam em partes; continua até a última.
+      let inicio = 0;
+      do {
+        const r = await buscar({
+          data: {
+            buscaId: b.id,
+            termos: b.termos,
+            ufs: b.ufs,
+            valorMinimo: b.valor_minimo,
+            valorMaximo: b.valor_maximo,
+            modalidades: b.modalidades as Array<"8" | "6" | "4">,
+            excluir: b.excluir,
+            soMateriais: b.so_materiais,
+            analiseAutomatica: b.analise_automatica,
+            inicio,
+          },
+        });
+        encontradas += r.encontradas;
+        novas += r.novas;
+        falhas.push(...r.falhas);
+        if (r.resgate)
+          refeitas.push(
+            ...r.resgate.repetidos,
+            ...Object.entries(r.resgate.porSinonimo).map(([t, s]) => `"${t}" → ${s.join(", ")}`),
+          );
+        if (r.proximo) refresh();
+        inicio = r.proximo;
+      } while (inicio > 0);
+      toast.success(`${b.nome}: ${encontradas} contratações abertas, ${novas} novas.`);
+      if (refeitas.length)
+        toast.info(`Agente 5 refez as buscas que o PNCP derrubou: ${refeitas.join("; ")}.`);
+      if (falhas.length) toast.warning(`Nem o agente 5 conseguiu pesquisar: ${falhas.join("; ")}`);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -218,6 +271,10 @@ export function RadarTab({ data }: { data: AgentData }) {
             valor_minimo: b.valor_minimo?.toString() ?? "",
             valor_maximo: b.valor_maximo?.toString() ?? "",
             ativo: b.ativo,
+            modalidades: b.modalidades,
+            excluir: b.excluir.join(", "),
+            so_materiais: b.so_materiais,
+            analise_automatica: b.analise_automatica,
           }
         : emptyForm,
     );
@@ -234,9 +291,10 @@ export function RadarTab({ data }: { data: AgentData }) {
           </h2>
           <p className="text-sm text-muted-foreground">
             Depois do Iniciar, o agente gira das 8h às 16h (Manaus): roda as buscas por nicho sem parar e analisa sozinho
-            as dispensas novas. Vermelhas vão para Descartadas e saem do sistema depois de um dia útil; amarelas ficam em
-            Incluídas por até 2 dias; verdes vão para o agente 3 (Fornecedores), que deixa as mensagens prontas. Novas
-            que não foram analisadas saem da lista no dia seguinte.
+            o que for novo nas buscas com análise automática. Vermelhas vão para Descartadas e saem do sistema depois de um dia útil; amarelas ficam em
+            Incluídas por até 2 dias; verdes vão para o agente 3 (Fornecedores), que deixa as mensagens prontas. Dispensas
+            novas que não foram analisadas saem da lista no dia seguinte. Pregões, concorrências e buscas de análise
+            manual ficam até o fim do prazo de propostas.
           </p>
           {automatico && girando && (
             <p className="flex items-center gap-2 text-xs text-primary">
@@ -264,12 +322,15 @@ export function RadarTab({ data }: { data: AgentData }) {
           <div>
             <h2 className="font-semibold">Buscas por nicho</h2>
             <p className="text-sm text-muted-foreground">
-              O agente procura no PNCP dispensas eletrônicas com propostas abertas que citem estes termos.
+              O agente procura no PNCP contratações com propostas abertas que citem estes termos, no objeto ou nos itens.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={rodarTodas} disabled={!!rodando || !data.buscas.some((b) => b.ativo)}>
               {rodando ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />} Rodar todas
+            </Button>
+            <Button variant="outline" onClick={() => setCategorias(true)}>
+              <Sparkles className="size-4" /> Categorias prontas
             </Button>
             <Button onClick={() => edit()}>
               <Plus className="size-4" /> Nova busca
@@ -304,6 +365,11 @@ export function RadarTab({ data }: { data: AgentData }) {
                   </Button>
                 </div>
               </div>
+              <p className="text-xs text-muted-foreground">
+                {b.modalidades.map((m) => modalidadeDe(m).curto).join(", ")} · análise{" "}
+                {b.analise_automatica ? "automática" : "manual"}
+                {b.so_materiais && " · sem obras e serviços"}
+              </p>
               <div className="flex flex-wrap gap-1">
                 {b.termos.map((t) => (
                   <Badge key={t} variant="secondary">
@@ -325,9 +391,9 @@ export function RadarTab({ data }: { data: AgentData }) {
       <section className="panel space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-semibold">Dispensas encontradas · Agente 2 · Análise</h2>
+            <h2 className="font-semibold">Contratações encontradas · Agente 2 · Análise</h2>
             <p className="text-sm text-muted-foreground">
-              O agente 2 analisa sozinho tudo o que cai aqui: lê o TR ou aviso direto do PNCP (nada é baixado no seu
+              O agente 2 analisa sozinho o que vem das buscas com análise automática; nas demais, use "Analisar e incluir". Ele lê o TR, aviso ou edital direto do PNCP (nada é baixado no seu
               computador), cria a oportunidade com os itens, classifica em verde, amarelo ou vermelho e manda as verdes
               para o agente 3. Começa pelas de prazo mais curto.
             </p>
@@ -339,12 +405,39 @@ export function RadarTab({ data }: { data: AgentData }) {
           </div>
           <div className="flex flex-wrap gap-2">
             {(["novo", "importado", "descartado"] as const).map((s) => (
-              <Button key={s} size="sm" variant={filtro === s ? "default" : "outline"} onClick={() => setFiltro(s)}>
+              <Button key={s} size="sm" variant={filtro === s ? "default" : "outline"} onClick={() => { setFiltro(s); setMostrar(POR_PAGINA); }}>
                 {s === "novo" ? "Novas" : s === "importado" ? "Incluídas" : "Descartadas"} ({contagem(s)})
               </Button>
             ))}
-
           </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Select value={modalidade} onValueChange={(v) => { setModalidade(v); setMostrar(POR_PAGINA); }}>
+            <SelectTrigger className="w-56" aria-label="Filtrar por modalidade">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todas">Todas as modalidades</SelectItem>
+              {MODALIDADES.map((m) => (
+                <SelectItem key={m.id} value={m.id}>
+                  {m.nome}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={buscaId} onValueChange={(v) => { setBuscaId(v); setMostrar(POR_PAGINA); }}>
+            <SelectTrigger className="w-64" aria-label="Filtrar por busca">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todas">Todas as buscas</SelectItem>
+              {data.buscas.map((b) => (
+                <SelectItem key={b.id} value={b.id}>
+                  {b.nome}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         {resultados.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nada por aqui.</p>
@@ -363,14 +456,16 @@ export function RadarTab({ data }: { data: AgentData }) {
                 </tr>
               </thead>
               <tbody>
-                {resultados.map((r) => {
+                {resultados.slice(0, mostrar).map((r) => {
                   const opp = r.opportunity_id ? oppById.get(r.opportunity_id) : null;
                   const cor = opp?.triagem_ia as TrafficKey | undefined;
                   return (
                     <tr key={r.id} className="border-b align-top">
                       <td className="py-2 pr-3 whitespace-nowrap text-xs">{dateTimeBR(r.created_at)}</td>
                       <td className="max-w-md py-2 pr-3">
-                        <p className="font-medium">{r.titulo}</p>
+                        <div className="font-medium">
+                          <Badge variant="secondary">{modalidadeDe(r.modalidade_id).curto}</Badge> {r.titulo}
+                        </div>
                         <p className="line-clamp-2 text-xs text-muted-foreground">{r.objeto}</p>
                         {r.status === "novo" && r.tentativas >= 3 && (
                           <p className="mt-1 text-xs text-amber-500">
@@ -391,7 +486,7 @@ export function RadarTab({ data }: { data: AgentData }) {
                           {r.municipio}/{r.uf}
                         </span>
                       </td>
-                      <td className="py-2 pr-3 whitespace-nowrap">{r.valor_estimado != null ? brl(r.valor_estimado) : "Sigiloso"}</td>
+                      <td className="py-2 pr-3 whitespace-nowrap">{r.valor_estimado != null ? brl(r.valor_estimado) : "Não informado"}</td>
                       <td className="py-2 pr-3 whitespace-nowrap">{dateTimeBR(r.data_fim_propostas)}</td>
                       <td className="py-2 pr-3">
                         <Badge variant="outline">{r.termo_encontrado}</Badge>
@@ -428,12 +523,19 @@ export function RadarTab({ data }: { data: AgentData }) {
                 })}
               </tbody>
             </table>
+            {resultados.length > mostrar && (
+              <Button variant="outline" className="mt-3" onClick={() => setMostrar(mostrar + POR_PAGINA)}>
+                Mostrar mais ({resultados.length - mostrar})
+              </Button>
+            )}
           </div>
         )}
       </section>
 
+      <CategoriasDialog open={categorias} onOpenChange={setCategorias} buscas={data.buscas} onCreated={refresh} />
+
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? "Editar busca" : "Nova busca"}</DialogTitle>
           </DialogHeader>
@@ -481,6 +583,37 @@ export function RadarTab({ data }: { data: AgentData }) {
                 <Input type="number" min={0} value={form.valor_maximo} onChange={(e) => setForm({ ...form, valor_maximo: e.target.value })} />
               </div>
             </div>
+            <div>
+              <Label>Modalidades</Label>
+              <div className="mt-2 flex flex-wrap gap-4">
+                {MODALIDADES.map((m) => (
+                  <label key={m.id} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={form.modalidades.includes(m.id)}
+                      onCheckedChange={(v) =>
+                        setForm({
+                          ...form,
+                          modalidades: MODALIDADES.map((x) => x.id as string).filter((id) =>
+                            id === m.id ? v === true : form.modalidades.includes(id),
+                          ),
+                        })
+                      }
+                    />
+                    {m.nome}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div>
+              <Label>Ignorar se o objeto citar (separe por vírgula)</Label>
+              <Input value={form.excluir} placeholder="veículo, cadeira de rodas" onChange={(e) => setForm({ ...form, excluir: e.target.value })} />
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <Switch checked={form.so_materiais} onCheckedChange={(v) => setForm({ ...form, so_materiais: v })} /> Ignorar obras e serviços
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <Switch checked={form.analise_automatica} onCheckedChange={(v) => setForm({ ...form, analise_automatica: v })} /> Analisar com IA automaticamente (gasta créditos)
+            </label>
             <label className="flex items-center gap-2 text-sm">
               <Switch checked={form.ativo} onCheckedChange={(v) => setForm({ ...form, ativo: v })} /> Incluir em "Rodar todas"
             </label>

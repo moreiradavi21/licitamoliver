@@ -9,8 +9,13 @@
 // - amarelas ficam em "Incluídas" no máximo 2 dias e depois saem;
 // - verdes vão para o agente 3 (Fornecedores), que deixa as mensagens prontas;
 // - dispensas novas de dias anteriores que não foram analisadas saem da lista.
+//
+// As duas últimas regras são de dispensas, que têm prazo de dias. Pregões, concorrências e o que
+// veio de busca sem análise automática ficam na lista até o fim do prazo de propostas.
 // O que sai fica só como registro oculto, para a busca não trazer de novo.
 import { analisarCore, buscarCore, type Db } from "@/lib/agentes-core.server";
+import { buscarSchema } from "@/lib/agentes-schemas";
+import { DISPENSA, ehDispensa } from "@/lib/modalidades";
 import { cotarOportunidade, preencherNichos } from "@/lib/agente2.server";
 
 export const HORA_INICIO = 8;
@@ -132,24 +137,44 @@ export async function rodarPasso(
   // Agente 1 · busca: a busca ativa mais atrasada, se já passou do intervalo.
   const buscar = opts.buscar ?? true;
   const limiteBusca = new Date(Date.now() - INTERVALO_BUSCA_MIN * 6e4).toISOString();
-  const { data: buscas } = await supabase
-    .from("radar_buscas")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("ativo", true)
-    .or(`ultima_execucao.is.null,ultima_execucao.lt.${limiteBusca}`)
-    .order("ultima_execucao", { ascending: true, nullsFirst: true })
-    .limit(1);
-  const busca = buscar ? buscas?.[0] : undefined;
+  const maisAtrasada = async (analiseAutomatica: boolean) => {
+    const { data: atrasadas } = await supabase
+      .from("radar_buscas")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("ativo", true)
+      .eq("analise_automatica", analiseAutomatica)
+      .or(`ultima_execucao.is.null,ultima_execucao.lt.${limiteBusca}`)
+      .order("ultima_execucao", { ascending: true, nullsFirst: true })
+      .limit(1);
+    return atrasadas?.[0];
+  };
+  // Alterna a cada 10 minutos entre os dois tipos, para as buscas grandes (sem análise
+  // automática) não segurarem as que alimentam o agente 2.
+  const vezAutomatica = Math.floor(Date.now() / 6e5) % 2 === 0;
+  const busca = buscar
+    ? ((await maisAtrasada(vezAutomatica)) ?? (await maisAtrasada(!vezAutomatica)))
+    : undefined;
   if (busca) {
     try {
-      const out = await buscarCore(supabase, userId, {
+      const entrada = buscarSchema.parse({
         buscaId: busca.id,
         termos: busca.termos,
         ufs: busca.ufs,
         valorMinimo: busca.valor_minimo,
         valorMaximo: busca.valor_maximo,
+        modalidades: busca.modalidades,
+        excluir: busca.excluir,
+        soMateriais: busca.so_materiais,
+        analiseAutomatica: busca.analise_automatica,
+        inicio: busca.proximo_passo,
       });
+      const out = await buscarCore(
+        supabase,
+        userId,
+        entrada,
+        Math.min(15_000, opts.orcamentoMs / 3),
+      );
       r.buscou = busca.nome;
       r.novas = out.novas;
       r.falhas.push(...out.falhas);
@@ -167,6 +192,7 @@ export async function rodarPasso(
     .eq("user_id", userId)
     .eq("status", "novo")
     .eq("oculto", false)
+    .eq("analise_automatica", true)
     .lt("tentativas", MAX_TENTATIVAS)
     .gt("data_fim_propostas", limite)
     .order("tentativas", { ascending: true })
@@ -296,9 +322,30 @@ export async function limpar(supabase: Db, userId: string, agora = new Date()) {
     .eq("user_id", userId)
     .eq("status", "novo")
     .eq("oculto", false)
+    .eq("modalidade_id", DISPENSA)
+    .eq("analise_automatica", true)
     .lt("created_at", inicioHoje)
     .select("id");
   removidas += velhas?.length ?? 0;
+
+  // As demais novas saem quando o prazo de propostas termina.
+  // (Duas atualizações porque a API do banco não aceita "or" em update.)
+  const encerradas = () =>
+    supabase
+      .from("radar_resultados")
+      .update({ status: "descartado", descartado_em: agora.toISOString(), oculto: true })
+      .eq("user_id", userId)
+      .eq("status", "novo")
+      .eq("oculto", false)
+      .lt("data_fim_propostas", agora.toISOString());
+  for (const consulta of [
+    encerradas().neq("modalidade_id", DISPENSA),
+    encerradas().eq("analise_automatica", false),
+  ]) {
+    const { data: vencidas, error } = await consulta.select("id");
+    if (error) throw new Error(error.message);
+    removidas += vencidas?.length ?? 0;
+  }
 
   // Resultados descartados (vermelhas ou descartadas à mão) com mais de um dia útil.
   const { data: descartadas } = await supabase
@@ -325,13 +372,16 @@ export async function limpar(supabase: Db, userId: string, agora = new Date()) {
   // Amarelas incluídas há 2 dias ou mais que continuam só "em análise".
   const { data: amarelas } = await supabase
     .from("opportunities")
-    .select("id, created_at, pncp_id, number, agency")
+    .select("id, created_at, pncp_id, number, agency, modalidade_id, dispute_at")
     .eq("user_id", userId)
     .eq("origem", "radar_pncp")
     .eq("triagem_ia", "amarelo")
     .eq("status", "analise");
   for (const o of amarelas ?? []) {
-    if (!amarelaVenceu(o.created_at, agora)) continue;
+    const venceu = ehDispensa(o.modalidade_id)
+      ? amarelaVenceu(o.created_at, agora)
+      : !!o.dispute_at && new Date(o.dispute_at) < agora;
+    if (!venceu) continue;
     if (await temCotacaoEnviada(supabase, o.id)) continue;
     if (o.pncp_id)
       await supabase
@@ -348,7 +398,7 @@ export async function limpar(supabase: Db, userId: string, agora = new Date()) {
       user_id: userId,
       agente: "radar",
       acao: "limpeza",
-      descricao: `Limpeza do radar: ${removidas} dispensas saíram da lista (novas de dias anteriores, vermelhas após um dia útil e amarelas após 2 dias).`,
+      descricao: `Limpeza do radar: ${removidas} contratações saíram da lista (dispensas novas de dias anteriores, amarelas após 2 dias, vermelhas após um dia útil e as de prazo encerrado).`,
     });
   return removidas;
 }

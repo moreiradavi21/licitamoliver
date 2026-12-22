@@ -1,6 +1,7 @@
 // Regras compartilhadas dos agentes 2 (fornecedores) e 3 (validação). Roda no navegador.
 import type { Database } from "@/integrations/supabase/types";
 import { brl, dateTimeBR, pct } from "@/lib/domain";
+import { modalidadeDe } from "@/lib/modalidades";
 
 type T = Database["public"]["Tables"];
 export type Opportunity = T["opportunities"]["Row"];
@@ -54,7 +55,7 @@ export function buildQuoteMessage(opts: {
   const linhas = items.map((item, i) => `${i + 1}) ${item.description.replace(/^Item \d+ · /, "")} · Qtd: ${fmtQty(Number(item.quantity))}`);
   return [
     `Olá${contato ? `, ${contato}` : ""}! Tudo bem?${opts.empresa ? ` Aqui é da ${opts.empresa}.` : ""}`,
-    `Estou cotando para uma dispensa eletrônica${o.agency ? ` do órgão ${o.agency}` : ""}${o.delivery_place ? `, com entrega em ${o.delivery_place}` : ""}. Você consegue me passar preço para os itens abaixo?`,
+    `Estou cotando para ${o.modalidade_id === "6" ? "um" : "uma"} ${modalidadeDe(o.modalidade_id).nome.toLowerCase()}${o.agency ? ` do órgão ${o.agency}` : ""}${o.delivery_place ? `, com entrega em ${o.delivery_place}` : ""}. Você consegue me passar preço para os itens abaixo?`,
     "",
     ...linhas,
     "",

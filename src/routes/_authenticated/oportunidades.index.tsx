@@ -330,7 +330,7 @@ function Opportunities() {
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase text-muted-foreground">
             <tr className="border-b border-border">
-              <th className="p-3">Dispensa</th>
+              <th className="p-3">Processo</th>
               <th className="p-3">Órgão</th>
               <th className="p-3">Nicho</th>
               <th className="p-3">Disputa</th>
