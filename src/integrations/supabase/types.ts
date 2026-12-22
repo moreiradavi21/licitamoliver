@@ -56,31 +56,6 @@ export type Database = {
           },
         ]
       }
-      agentes_config: {
-        Row: {
-          iniciado_em: string | null
-          radar_automatico: boolean
-          ultima_execucao: string | null
-          updated_at: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          iniciado_em?: string | null
-          radar_automatico?: boolean
-          ultima_execucao?: string | null
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          iniciado_em?: string | null
-          radar_automatico?: boolean
-          ultima_execucao?: string | null
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
       cotacao_itens: {
         Row: {
           cotacao_id: string
@@ -129,9 +104,6 @@ export type Database = {
       }
       cotacoes: {
         Row: {
-          envio_automatico: boolean
-          erro_envio: string | null
-          wa_message_id: string | null
           canal: string
           created_at: string
           enviada_em: string | null
@@ -149,9 +121,6 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          envio_automatico?: boolean
-          erro_envio?: string | null
-          wa_message_id?: string | null
           canal?: string
           created_at?: string
           enviada_em?: string | null
@@ -168,9 +137,6 @@ export type Database = {
           user_id: string
         }
         Update: {
-          envio_automatico?: boolean
-          erro_envio?: string | null
-          wa_message_id?: string | null
           canal?: string
           created_at?: string
           enviada_em?: string | null
@@ -944,8 +910,6 @@ export type Database = {
       }
       suppliers: {
         Row: {
-          origem: string
-          google_place_id: string | null
           avg_delivery_days: number | null
           categories: string[]
           cidade: string | null
@@ -983,8 +947,6 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          origem?: string
-          google_place_id?: string | null
           avg_delivery_days?: number | null
           categories?: string[]
           cidade?: string | null
@@ -1021,8 +983,6 @@ export type Database = {
           whatsapp?: string | null
         }
         Update: {
-          origem?: string
-          google_place_id?: string | null
           avg_delivery_days?: number | null
           categories?: string[]
           cidade?: string | null
@@ -1057,51 +1017,6 @@ export type Database = {
           vendedor?: string | null
           website?: string | null
           whatsapp?: string | null
-        }
-        Relationships: []
-      }
-      whatsapp_mensagens: {
-        Row: {
-          arquivo_nome: string | null
-          arquivo_tipo: string | null
-          cotacao_id: string | null
-          created_at: string
-          de: string
-          id: string
-          leitura: Json
-          supplier_id: string | null
-          texto: string | null
-          tipo: string
-          user_id: string
-          wa_message_id: string
-        }
-        Insert: {
-          arquivo_nome?: string | null
-          arquivo_tipo?: string | null
-          cotacao_id?: string | null
-          created_at?: string
-          de: string
-          id?: string
-          leitura?: Json
-          supplier_id?: string | null
-          texto?: string | null
-          tipo: string
-          user_id: string
-          wa_message_id: string
-        }
-        Update: {
-          arquivo_nome?: string | null
-          arquivo_tipo?: string | null
-          cotacao_id?: string | null
-          created_at?: string
-          de?: string
-          id?: string
-          leitura?: Json
-          supplier_id?: string | null
-          texto?: string | null
-          tipo?: string
-          user_id?: string
-          wa_message_id?: string
         }
         Relationships: []
       }
