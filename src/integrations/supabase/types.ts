@@ -56,6 +56,31 @@ export type Database = {
           },
         ]
       }
+      agentes_config: {
+        Row: {
+          iniciado_em: string | null
+          radar_automatico: boolean
+          ultima_execucao: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          iniciado_em?: string | null
+          radar_automatico?: boolean
+          ultima_execucao?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          iniciado_em?: string | null
+          radar_automatico?: boolean
+          ultima_execucao?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       cotacao_itens: {
         Row: {
           cotacao_id: string
