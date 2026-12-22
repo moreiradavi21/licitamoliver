@@ -511,7 +511,6 @@ export type Database = {
           estimated_value: number | null
           id: string
           micro_nicho_id: string | null
-          modalidade_id: string | null
           nicho_id: string | null
           notes: string | null
           number: string
@@ -547,7 +546,6 @@ export type Database = {
           estimated_value?: number | null
           id?: string
           micro_nicho_id?: string | null
-          modalidade_id?: string | null
           nicho_id?: string | null
           notes?: string | null
           number: string
@@ -582,7 +580,6 @@ export type Database = {
           estimated_value?: number | null
           id?: string
           micro_nicho_id?: string | null
-          modalidade_id?: string | null
           nicho_id?: string | null
           notes?: string | null
           number?: string
@@ -735,16 +732,11 @@ export type Database = {
       }
       radar_buscas: {
         Row: {
-          analise_automatica: boolean
           ativo: boolean
           created_at: string
-          excluir: string[]
           id: string
-          modalidades: string[]
           nicho_id: string | null
           nome: string
-          proximo_passo: number
-          so_materiais: boolean
           termos: string[]
           ufs: string[]
           ultima_execucao: string | null
@@ -755,16 +747,11 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          analise_automatica?: boolean
           ativo?: boolean
           created_at?: string
-          excluir?: string[]
           id?: string
-          modalidades?: string[]
           nicho_id?: string | null
           nome: string
-          proximo_passo?: number
-          so_materiais?: boolean
           termos?: string[]
           ufs?: string[]
           ultima_execucao?: string | null
@@ -774,16 +761,11 @@ export type Database = {
           valor_minimo?: number | null
         }
         Update: {
-          analise_automatica?: boolean
           ativo?: boolean
           created_at?: string
-          excluir?: string[]
           id?: string
-          modalidades?: string[]
           nicho_id?: string | null
           nome?: string
-          proximo_passo?: number
-          so_materiais?: boolean
           termos?: string[]
           ufs?: string[]
           ultima_execucao?: string | null
@@ -804,7 +786,6 @@ export type Database = {
       }
       radar_resultados: {
         Row: {
-          analise_automatica: boolean
           ano: number
           busca_id: string | null
           created_at: string
@@ -813,7 +794,6 @@ export type Database = {
           descartado_em: string | null
           id: string
           link_sistema: string | null
-          modalidade_id: string
           municipio: string | null
           numero_controle_pncp: string
           objeto: string | null
@@ -835,7 +815,6 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          analise_automatica?: boolean
           ano: number
           busca_id?: string | null
           created_at?: string
@@ -844,7 +823,6 @@ export type Database = {
           descartado_em?: string | null
           id?: string
           link_sistema?: string | null
-          modalidade_id?: string
           municipio?: string | null
           numero_controle_pncp: string
           objeto?: string | null
@@ -865,7 +843,6 @@ export type Database = {
           valor_estimado?: number | null
         }
         Update: {
-          analise_automatica?: boolean
           ano?: number
           busca_id?: string | null
           created_at?: string
@@ -874,7 +851,6 @@ export type Database = {
           descartado_em?: string | null
           id?: string
           link_sistema?: string | null
-          modalidade_id?: string
           municipio?: string | null
           numero_controle_pncp?: string
           objeto?: string | null
