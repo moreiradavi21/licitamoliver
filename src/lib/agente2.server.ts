@@ -7,6 +7,7 @@ import {
   renderTemplate,
   whatsappNumber,
 } from "@/lib/agentes";
+import { ehDispensa, modalidadeDe } from "@/lib/modalidades";
 import { inferirNichoPorTexto } from "@/lib/nichos";
 import {
   buscaInternetConfigurada,
@@ -103,7 +104,7 @@ async function nichoPorIA(
 export async function preencherNichos(supabase: Db, userId: string, opportunityIds?: string[]) {
   let query = supabase
     .from("opportunities")
-    .select("id, number, notes")
+    .select("id, number, notes, modalidade_id")
     .eq("user_id", userId)
     .not("triagem_ia", "is", null)
     .is("nicho_id", null)
@@ -161,7 +162,7 @@ export async function preencherNichos(supabase: Db, userId: string, opportunityI
       user_id: userId,
       agente: "fornecedores",
       acao: "nicho_definido",
-      descricao: `Definiu o nicho "${nome}" para a dispensa ${o.number}.`,
+      descricao: `Definiu o nicho "${nome}" em: ${modalidadeDe(o.modalidade_id).minusculo} ${o.number}.`,
       opportunity_id: o.id,
     });
   }
@@ -264,7 +265,8 @@ export async function cotarOportunidade(
   }
 
   const wa = whatsappConfig();
-  const automatico = !!wa && o.triagem_ia === "verde";
+  // O modelo aprovado na Meta fala em "dispensa eletrônica": nas outras modalidades, só rascunho.
+  const automatico = !!wa && o.triagem_ia === "verde" && ehDispensa(o.modalidade_id);
   const empresa = profile?.company ?? null;
   const existentes = cotacoes ?? [];
   const vagas = Math.max(0, MAX_FORNECEDORES_POR_DISPENSA - existentes.length);
@@ -306,7 +308,7 @@ export async function cotarOportunidade(
       user_id: userId,
       agente: "fornecedores",
       acao: "mensagens_preparadas",
-      descricao: `${origem}: escolheu ${rows.length} fornecedores para cotar a dispensa ${o.number}${automatico ? " (envio automático)" : ", aguardando seu envio"}.`,
+      descricao: `${origem}: escolheu ${rows.length} fornecedores para cotar: ${modalidadeDe(o.modalidade_id).minusculo} ${o.number}${automatico ? " (envio automático)" : ", aguardando seu envio"}.`,
       opportunity_id: o.id,
       detalhes: { fornecedores: novos.map((x) => x.supplier.legal_name) },
     });

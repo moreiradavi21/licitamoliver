@@ -37,6 +37,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useUserId } from "@/hooks/use-user";
+import { ehDispensa, modalidadeDe } from "@/lib/modalidades";
 import { supabase } from "@/integrations/supabase/client";
 import {
   buildQuoteMessage,
@@ -88,7 +89,7 @@ export function FornecedoresTab({ data }: { data: AgentData }) {
         </div>
         {lista.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            Nenhuma ainda. Analise dispensas na aba do Radar.
+            Nenhuma ainda. Analise oportunidades na aba do Radar.
           </p>
         )}
         <ul className="space-y-1">
@@ -102,7 +103,8 @@ export function FornecedoresTab({ data }: { data: AgentData }) {
                   onClick={() => setSelecionada(o.id)}
                 >
                   <p className="font-medium">
-                    {TRAFFIC[o.triagem_ia as TrafficKey]?.emoji} {o.number}
+                    {TRAFFIC[o.triagem_ia as TrafficKey]?.emoji}{" "}
+                    {modalidadeDe(o.modalidade_id).curto} {o.number}
                   </p>
                   <p className="truncate text-xs text-muted-foreground">{o.agency}</p>
                   <p className="text-xs text-muted-foreground">
@@ -217,7 +219,7 @@ function Detalhe({ data, opportunity: o }: { data: AgentData; opportunity: Oppor
       userId,
       agente: "fornecedores",
       acao: "mensagens_preparadas",
-      descricao: `Preparou ${rows.length} pedidos de cotação para a dispensa ${o.number}.`,
+      descricao: `Preparou ${rows.length} pedidos de cotação para: ${modalidadeDe(o.modalidade_id).minusculo} ${o.number}.`,
       opportunityId: o.id,
       detalhes: { fornecedores: escolhidos.map((r) => r.supplier.legal_name) },
     });
@@ -243,7 +245,7 @@ function Detalhe({ data, opportunity: o }: { data: AgentData; opportunity: Oppor
       userId,
       agente: "fornecedores",
       acao: "contato",
-      descricao: `Enviou pedido de cotação para ${supplierName(c.supplier_id)} (dispensa ${o.number}) pelo WhatsApp.`,
+      descricao: `Enviou pedido de cotação para ${supplierName(c.supplier_id)} (${modalidadeDe(o.modalidade_id).minusculo} ${o.number}) pelo WhatsApp.`,
       opportunityId: o.id,
       detalhes: { supplier_id: c.supplier_id },
     });
@@ -257,7 +259,7 @@ function Detalhe({ data, opportunity: o }: { data: AgentData; opportunity: Oppor
       userId,
       agente: "fornecedores",
       acao: status,
-      descricao: `${supplierName(c.supplier_id)} ${status === "recusada" ? "recusou" : "não respondeu"} a cotação da dispensa ${o.number}.`,
+      descricao: `${supplierName(c.supplier_id)} ${status === "recusada" ? "recusou" : "não respondeu"} a cotação: ${modalidadeDe(o.modalidade_id).minusculo} ${o.number}.`,
       opportunityId: o.id,
     });
     refresh();
@@ -289,7 +291,7 @@ function Detalhe({ data, opportunity: o }: { data: AgentData; opportunity: Oppor
       userId,
       agente: "fornecedores",
       acao: "melhor_preco",
-      descricao: `Aplicou o melhor preço de cada item na dispensa ${o.number}${resumo.melhor ? ` (melhor fornecedor completo: ${supplierName(resumo.melhor.cotacao.supplier_id)}, ${brl(resumo.melhor.total)})` : ""}.`,
+      descricao: `Aplicou o melhor preço de cada item em: ${modalidadeDe(o.modalidade_id).minusculo} ${o.number}${resumo.melhor ? ` (melhor fornecedor completo: ${supplierName(resumo.melhor.cotacao.supplier_id)}, ${brl(resumo.melhor.total)})` : ""}.`,
       opportunityId: o.id,
       detalhes: { total: resumo.melhor?.total ?? null, margem: resumo.margem },
     });
@@ -303,7 +305,7 @@ function Detalhe({ data, opportunity: o }: { data: AgentData; opportunity: Oppor
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="font-semibold">
-              {TRAFFIC[o.triagem_ia as TrafficKey]?.emoji} Dispensa {o.number} · {o.agency}
+              {TRAFFIC[o.triagem_ia as TrafficKey]?.emoji} {modalidadeDe(o.modalidade_id).curto} {o.number} · {o.agency}
             </h2>
             <p className="text-sm text-muted-foreground">
               Entrega em {o.delivery_place || "—"} · prazo{" "}
@@ -336,7 +338,7 @@ function Detalhe({ data, opportunity: o }: { data: AgentData; opportunity: Oppor
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" onClick={cotarAgora} disabled={cotando}>
               {cotando ? <Loader2 className="size-4 animate-spin" /> : <Zap className="size-4" />}
-              {wa?.configurado && o.triagem_ia === "verde"
+              {wa?.configurado && o.triagem_ia === "verde" && ehDispensa(o.modalidade_id)
                 ? "Buscar fornecedores e enviar agora"
                 : "Buscar fornecedores e preparar mensagens"}
             </Button>

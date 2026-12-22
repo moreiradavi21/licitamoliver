@@ -2,6 +2,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AnalisarInput, BuscarInput } from "@/lib/agentes-schemas";
 import type { Database, Json } from "@/integrations/supabase/types";
+import { contemPalavra, pareceServico } from "@/lib/categorias";
+import { modalidadeDe } from "@/lib/modalidades";
 import {
   fetchPdfBase64,
   getArquivos,
@@ -9,7 +11,7 @@ import {
   getItens,
   linkPncp,
   rankArquivos,
-  searchDispensas,
+  searchContratacoes,
   type PncpSearchHit,
 } from "@/lib/pncp";
 
@@ -17,12 +19,22 @@ export type Db = SupabaseClient<Database>;
 
 export type Achado = { hit: PncpSearchHit; termo: string };
 
-/** Pesquisa um termo no PNCP (até 2 páginas) e junta as dispensas eletrônicas encontradas. */
-export async function pesquisarTermo(termo: string, found: Map<string, Achado>, rotulo = termo) {
+export type Falho = { termo: string; modalidade: string; erro: string };
+export const rotuloFalho = (f: Falho) => `${f.termo} (${modalidadeDe(f.modalidade).minusculo})`;
+
+/** Pesquisa um termo numa modalidade (até 2 páginas) e junta as contratações encontradas. */
+export async function pesquisarTermo(
+  termo: string,
+  modalidade: string,
+  found: Map<string, Achado>,
+  rotulo = termo,
+) {
   for (let pagina = 1; pagina <= 2; pagina++) {
-    const { items, total } = await searchDispensas(termo, pagina, 50);
+    const { items, total } = await searchContratacoes(termo, modalidade, pagina, 50);
     for (const hit of items) {
-      if (hit.cancelado || hit.modalidade_licitacao_id !== "8") continue;
+      if (hit.cancelado || hit.modalidade_licitacao_id !== modalidade) continue;
+      // Suspensa, anulada ou revogada: se voltar a "divulgada", entra na próxima busca.
+      if (hit.situacao_nome && !/^divulgada/i.test(hit.situacao_nome)) continue;
       if (!found.has(hit.numero_controle_pncp))
         found.set(hit.numero_controle_pncp, { hit, termo: rotulo });
     }
@@ -30,13 +42,16 @@ export async function pesquisarTermo(termo: string, found: Map<string, Achado>, 
   }
 }
 
-/** Aplica os filtros da busca (UF, valor, prazo) e monta as linhas de radar_resultados. */
+/** Aplica os filtros da busca (UF, valor, prazo, palavras excluídas, obras e serviços) e monta as linhas de radar_resultados. */
 export function linhasResultado(userId: string, data: BuscarInput, found: Map<string, Achado>) {
   const now = Date.now();
   return [...found.values()]
     .filter(({ hit }) => {
       if (data.ufs.length && !data.ufs.includes(hit.uf)) return false;
-      const valor = hit.valor_total_estimado;
+      // O PNCP às vezes manda 0 quando o valor não foi informado.
+      const valor = hit.valor_total_estimado || null;
+      if (data.excluir.length && contemPalavra(hit.description ?? "", data.excluir)) return false;
+      if (data.soMateriais && pareceServico(hit.description ?? "")) return false;
       if (data.valorMinimo != null && valor != null && valor < data.valorMinimo) return false;
       if (data.valorMaximo != null && valor != null && valor > data.valorMaximo) return false;
       if (hit.data_fim_vigencia && new Date(hit.data_fim_vigencia).getTime() < now) return false;
@@ -55,7 +70,9 @@ export function linhasResultado(userId: string, data: BuscarInput, found: Map<st
       unidade_nome: hit.unidade_nome,
       uf: hit.uf,
       municipio: hit.municipio_nome,
-      valor_estimado: hit.valor_total_estimado,
+      valor_estimado: hit.valor_total_estimado || null,
+      modalidade_id: hit.modalidade_licitacao_id,
+      analise_automatica: data.analiseAutomatica,
       data_publicacao: hit.data_publicacao_pncp,
       data_fim_propostas: hit.data_fim_vigencia,
       link_sistema: hit.link_sistema_origem,
@@ -63,56 +80,111 @@ export function linhasResultado(userId: string, data: BuscarInput, found: Map<st
     }));
 }
 
-export async function buscarCore(supabase: Db, userId: string, data: BuscarInput) {
+/** Grava as contratações achadas e devolve quantas são novas. */
+async function salvarResultados(
+  supabase: Db,
+  userId: string,
+  data: BuscarInput,
+  rows: ReturnType<typeof linhasResultado>,
+) {
+  if (!rows.length) return 0;
+  // Não sobrescreve resultados já importados ou descartados.
+  const { data: inserted, error } = await supabase
+    .from("radar_resultados")
+    .upsert(rows, { onConflict: "user_id,numero_controle_pncp", ignoreDuplicates: true })
+    .select("id");
+  if (error) throw new Error(error.message);
+  // Já estava na lista por uma busca sem análise automática: passa para a fila do agente 2.
+  if (data.analiseAutomatica) {
+    const ids = rows.map((r) => r.numero_controle_pncp);
+    for (let de = 0; de < ids.length; de += 100)
+      await supabase
+        .from("radar_resultados")
+        .update({ analise_automatica: true })
+        .eq("user_id", userId)
+        .eq("status", "novo")
+        .eq("analise_automatica", false)
+        .in("numero_controle_pncp", ids.slice(de, de + 100));
+  }
+  return inserted?.length ?? 0;
+}
+
+/** Tempo para começar pesquisas novas; o que faltar fica para a próxima rodada. */
+const LIMITE_BUSCA_MS = 15_000;
+/** Folga para o agente 5 refazer o que falhou. */
+const FOLGA_RESGATE_MS = 5_000;
+
+/**
+ * Roda a busca a partir de `inicio`, um passo por modalidade × termo, até acabar ou até o limite
+ * de tempo. `proximo` diz onde continuar (0 quando a busca terminou).
+ */
+export async function buscarCore(
+  supabase: Db,
+  userId: string,
+  data: BuscarInput,
+  limiteMs = LIMITE_BUSCA_MS,
+) {
+  const comeco = Date.now();
   const found = new Map<string, Achado>();
-  const termosFalhos: string[] = [];
-  const erros: string[] = [];
-  for (const termo of data.termos) {
+  const falhos: Falho[] = [];
+  const passos = data.modalidades.flatMap((modalidade) =>
+    data.termos.map((termo) => ({ termo, modalidade })),
+  );
+  // Se a busca foi encurtada depois da última rodada, recomeça.
+  const inicio = data.inicio < passos.length ? data.inicio : 0;
+  let i = inicio;
+  while (i < passos.length && (i === inicio || Date.now() - comeco < limiteMs)) {
+    const passo = passos[i++]!;
     try {
-      await pesquisarTermo(termo, found);
+      await pesquisarTermo(passo.termo, passo.modalidade, found);
     } catch (error) {
-      termosFalhos.push(termo);
-      erros.push(`${termo}: ${(error as Error).message}`);
+      falhos.push({ ...passo, erro: (error as Error).message });
     }
   }
+  const proximo = i < passos.length ? i : 0;
+  const completa = proximo === 0;
 
-  // Agente 5 · resgate: refaz os termos que falharam e tenta sinônimos.
-  let resgate: Awaited<ReturnType<typeof import("@/lib/agente4.server").resgatarTermos>> | null = null;
-  if (termosFalhos.length) {
-    const { resgatarTermos } = await import("@/lib/agente4.server");
-    resgate = await resgatarTermos(supabase, userId, termosFalhos, found);
-  }
-  const falhas = resgate
-    ? erros.filter((e) => resgate.semSucesso.some((t) => e.startsWith(`${t}: `)))
-    : erros;
-
-  const rows = linhasResultado(userId, data, found);
-
-  let novos = 0;
-  if (rows.length) {
-    // Não sobrescreve resultados já importados ou descartados.
-    const { data: inserted, error } = await supabase
-      .from("radar_resultados")
-      .upsert(rows, { onConflict: "user_id,numero_controle_pncp", ignoreDuplicates: true })
-      .select("id");
-    if (error) throw new Error(error.message);
-    novos = inserted?.length ?? 0;
-  }
-
+  // Grava antes do resgate: se o servidor cortar a rodada, nada do que foi achado se perde.
+  let rows = linhasResultado(userId, data, found);
+  let novos = await salvarResultados(supabase, userId, data, rows);
   if (data.buscaId) {
     await supabase
       .from("radar_buscas")
-      .update({ ultima_execucao: new Date().toISOString() })
+      .update({
+        proximo_passo: proximo,
+        ...(completa ? { ultima_execucao: new Date().toISOString() } : {}),
+      })
       .eq("id", data.buscaId);
   }
+
+  // Agente 5 · resgate: refaz os termos que falharam e tenta sinônimos.
+  let resgate: Awaited<ReturnType<typeof import("@/lib/agente4.server").resgatarTermos>> | null =
+    null;
+  if (falhos.length) {
+    const { resgatarTermos } = await import("@/lib/agente4.server");
+    const prazo = Math.max(comeco + limiteMs, Date.now()) + FOLGA_RESGATE_MS;
+    resgate = await resgatarTermos(supabase, userId, falhos, found, prazo);
+    const jaSalvas = new Set(rows.map((r) => r.numero_controle_pncp));
+    rows = linhasResultado(userId, data, found);
+    const resgatadas = rows.filter((r) => !jaSalvas.has(r.numero_controle_pncp));
+    novos += await salvarResultados(supabase, userId, data, resgatadas);
+  }
+  const falhas = falhos
+    .filter((f) => resgate?.semSucesso.includes(rotuloFalho(f)))
+    .map((f) => `${rotuloFalho(f)}: ${f.erro}`);
 
   await supabase.from("agente_eventos").insert({
     user_id: userId,
     agente: "radar",
     acao: "busca",
-    descricao: `Buscou ${data.termos.join(", ")} no PNCP: ${rows.length} dispensas abertas, ${novos} novas.`,
+    descricao: `Buscou ${passos
+      .slice(inicio, i)
+      .map((p) => `${p.termo} (${modalidadeDe(p.modalidade).minusculo})`)
+      .join(", ")} no PNCP: ${rows.length} contratações abertas, ${novos} novas.`,
     detalhes: {
       termos: data.termos,
+      modalidades: data.modalidades,
+      filtradas: found.size - rows.length,
       ufs: data.ufs,
       encontradas: rows.length,
       novas: novos,
@@ -121,7 +193,14 @@ export async function buscarCore(supabase: Db, userId: string, data: BuscarInput
     } as NonNullable<Json>,
   });
 
-  return { encontradas: rows.length, novas: novos, falhas, resgate };
+  return {
+    encontradas: rows.length,
+    novas: novos,
+    falhas,
+    resgate,
+    proximo,
+    completa,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +303,7 @@ export async function analisarCore(supabase: Db, userId: string, data: AnalisarI
   const content: Array<Record<string, unknown>> = [
     {
       type: "text",
-      text: `Dados da dispensa no PNCP:\n${JSON.stringify(dadosPncp)}\n\n${
+      text: `Dados da contratação no PNCP (${modalidadeDe(res.modalidade_id).nome}):\n${JSON.stringify(dadosPncp)}\n\n${
         documento
           ? `Documento anexado: ${documento.titulo}`
           : "Nenhum PDF legível foi publicado; use só os dados acima."
@@ -259,7 +338,7 @@ export async function analisarCore(supabase: Db, userId: string, data: AnalisarI
       throw new Error("Muitas requisições. Tente novamente em instantes.");
     if (response.status === 402)
       throw new Error("Créditos de IA insuficientes no espaço de trabalho.");
-    throw new Error(`Falha ao analisar a dispensa (${response.status}).`);
+    throw new Error(`Falha ao analisar a contratação (${response.status}).`);
   }
   const payload = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
@@ -322,6 +401,7 @@ export async function analisarCore(supabase: Db, userId: string, data: AnalisarI
       traffic_light: cor,
       nicho_id: nichoId,
       origem: "radar_pncp",
+      modalidade_id: res.modalidade_id,
       pncp_id: res.numero_controle_pncp,
       triagem_ia: cor,
       triagem_motivo: motivos.join(" "),
@@ -379,7 +459,7 @@ export async function analisarCore(supabase: Db, userId: string, data: AnalisarI
     user_id: userId,
     agente: "analise",
     acao: "triagem",
-    descricao: `Analisou a dispensa ${compra.numeroCompra}/${compra.anoCompra} (${res.orgao_nome}) e classificou como ${cor}.`,
+    descricao: `Analisou: ${modalidadeDe(res.modalidade_id).minusculo} ${compra.numeroCompra}/${compra.anoCompra} (${res.orgao_nome}) e classificou como ${cor}.`,
     opportunity_id: opp.id,
     detalhes: {
       pncp: res.numero_controle_pncp,

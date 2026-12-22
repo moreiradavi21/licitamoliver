@@ -1,9 +1,15 @@
 // Agente 5 · Resgate de buscas.
 // Quando o PNCP falha num termo (ex.: erro 520), repete o termo depois de uma pausa e,
 // se ainda falhar, pesquisa com sinônimos. O que achar entra no radar como uma busca normal
-// (mesma análise, mesmo farol, mesmo agente 3), sem duplicar dispensas.
+// (mesma análise, mesmo farol, mesmo agente 3), sem duplicar contratações.
 import type { Json } from "@/integrations/supabase/types";
-import { pesquisarTermo, type Achado, type Db } from "@/lib/agentes-core.server";
+import {
+  pesquisarTermo,
+  rotuloFalho,
+  type Achado,
+  type Db,
+  type Falho,
+} from "@/lib/agentes-core.server";
 
 const PAUSA_MS = 4000;
 const MAX_SINONIMOS = 4;
@@ -17,44 +23,54 @@ export interface ResultadoResgate {
   porSinonimo: Record<string, string[]>;
   /** Termos que nem a repetição nem os sinônimos conseguiram pesquisar. */
   semSucesso: string[];
-  /** Dispensas que o resgate acrescentou à busca. */
+  /** Contratações que o resgate acrescentou à busca. */
   achadas: number;
 }
 
 export async function resgatarTermos(
   supabase: Db,
   userId: string,
-  termos: string[],
+  falhos: Falho[],
   found: Map<string, Achado>,
+  /** Hora limite (ms): o que não couber fica como "sem sucesso" até a próxima busca. */
+  prazo: number,
 ): Promise<ResultadoResgate> {
   const out: ResultadoResgate = { repetidos: [], porSinonimo: {}, semSucesso: [], achadas: 0 };
   const antes = found.size;
 
-  for (const termo of termos) {
+  const termos = falhos.map(rotuloFalho);
+  for (const falho of falhos) {
+    const { termo, modalidade } = falho;
+    const rotulo = rotuloFalho(falho);
+    if (Date.now() + PAUSA_MS > prazo) {
+      out.semSucesso.push(rotulo);
+      continue;
+    }
     // 1) Repete o termo original depois de uma pausa (o 520 costuma ser passageiro).
     await esperar(PAUSA_MS);
     try {
-      await pesquisarTermo(termo, found);
-      out.repetidos.push(termo);
+      await pesquisarTermo(termo, modalidade, found);
+      out.repetidos.push(rotulo);
       continue;
     } catch {
       // segue para os sinônimos
     }
 
     // 2) Pesquisa com sinônimos.
-    const sinonimos = await gerarSinonimos(termo);
+    const sinonimos = Date.now() < prazo ? await gerarSinonimos(termo) : [];
     const ok: string[] = [];
     for (const s of sinonimos) {
+      if (Date.now() > prazo) break;
       await esperar(1000);
       try {
-        await pesquisarTermo(s, found, `${s} (no lugar de ${termo})`);
+        await pesquisarTermo(s, modalidade, found, `${s} (no lugar de ${termo})`);
         ok.push(s);
       } catch {
         // tenta o próximo
       }
     }
-    if (ok.length) out.porSinonimo[termo] = ok;
-    else out.semSucesso.push(termo);
+    if (ok.length) out.porSinonimo[rotulo] = ok;
+    else out.semSucesso.push(rotulo);
   }
   out.achadas = found.size - antes;
 
@@ -67,7 +83,7 @@ export async function resgatarTermos(
     user_id: userId,
     agente: "resgate",
     acao: "resgate_busca",
-    descricao: `O PNCP falhou em ${termos.join(", ")}. ${partes.join("; ")}. ${out.achadas} dispensas a mais na busca.`,
+    descricao: `O PNCP falhou em ${termos.join(", ")}. ${partes.join("; ")}. ${out.achadas} contratações a mais na busca.`,
     detalhes: { termos, ...out } as unknown as NonNullable<Json>,
   });
   return out;

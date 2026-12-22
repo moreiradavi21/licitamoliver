@@ -9,6 +9,15 @@ export const buscarSchema = z.object({
     .default([]),
   valorMinimo: z.number().nonnegative().nullable().optional(),
   valorMaximo: z.number().nonnegative().nullable().optional(),
+  modalidades: z
+    .array(z.enum(["8", "6", "4"]))
+    .min(1)
+    .default(["8"]),
+  excluir: z.array(z.string().trim().min(2).max(80)).max(50).default([]),
+  soMateriais: z.boolean().default(false),
+  analiseAutomatica: z.boolean().default(true),
+  /** Passo (modalidade × termo) em que a rodada começa; buscas longas rodam em partes. */
+  inicio: z.number().int().nonnegative().default(0),
 });
 export type BuscarInput = z.infer<typeof buscarSchema>;
 

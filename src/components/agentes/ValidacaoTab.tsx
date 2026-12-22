@@ -66,7 +66,7 @@ export function ValidacaoTab({ data }: { data: AgentData }) {
 
   const kpis = [
     { label: "Última busca no PNCP", value: ultimaBusca ? dateTimeBR(ultimaBusca.created_at) : "nunca" },
-    { label: "Dispensas encontradas", value: String(data.resultados.length) },
+    { label: "Contratações encontradas", value: String(data.resultados.length) },
     { label: "Analisadas / verdes", value: `${statuses.length} / ${verdes}` },
     { label: "Fornecedores contatados", value: String(contatos) },
     { label: "Respostas de preço", value: String(respostas) },
@@ -110,7 +110,7 @@ export function ValidacaoTab({ data }: { data: AgentData }) {
             <table className="w-full text-sm">
               <thead className="text-left text-xs uppercase text-muted-foreground">
                 <tr className="border-b">
-                  <th className="py-2 pr-3">Dispensa</th>
+                  <th className="py-2 pr-3">Processo</th>
                   <th className="py-2 pr-3">Encontrada</th>
                   <th className="py-2 pr-3">Contatos</th>
                   <th className="py-2 pr-3">Melhor preço</th>
