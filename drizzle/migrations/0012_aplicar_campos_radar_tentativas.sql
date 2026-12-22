@@ -1,0 +1,3 @@
+ALTER TABLE public.radar_resultados
+  ADD COLUMN IF NOT EXISTS tentativas INT NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS ultimo_erro TEXT;

@@ -85,6 +85,13 @@
       "when": 1797959000000,
       "tag": "0011_radar_tentativas",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797959000001,
+      "tag": "0012_aplicar_campos_radar_tentativas",
+      "breakpoints": true
     }
   ]
 }

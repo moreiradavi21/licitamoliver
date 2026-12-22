@@ -803,9 +803,11 @@ export type Database = {
           orgao_nome: string | null
           sequencial: number
           status: string
+          tentativas: number
           termo_encontrado: string | null
           titulo: string | null
           uf: string | null
+          ultimo_erro: string | null
           unidade_nome: string | null
           updated_at: string
           user_id: string
@@ -830,9 +832,11 @@ export type Database = {
           orgao_nome?: string | null
           sequencial: number
           status?: string
+          tentativas?: number
           termo_encontrado?: string | null
           titulo?: string | null
           uf?: string | null
+          ultimo_erro?: string | null
           unidade_nome?: string | null
           updated_at?: string
           user_id: string
@@ -856,9 +860,11 @@ export type Database = {
           orgao_nome?: string | null
           sequencial?: number
           status?: string
+          tentativas?: number
           termo_encontrado?: string | null
           titulo?: string | null
           uf?: string | null
+          ultimo_erro?: string | null
           unidade_nome?: string | null
           updated_at?: string
           user_id?: string
