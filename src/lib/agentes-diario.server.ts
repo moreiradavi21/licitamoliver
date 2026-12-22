@@ -1,14 +1,29 @@
-// Radar automático dos agentes. Chamado pelo job agendado (rota /api/public/agentes-diario)
-// a cada hora, e pelo botão "Iniciar" na página Agentes.
-// Só roda para quem ligou o radar automático, das 8h às 16h no horário de Manaus.
-// Vermelhos trazidos pelo radar são excluídos; amarelos ficam para análise do usuário;
-// verdes vão para o agente 2, que deixa as mensagens de cotação prontas.
+// Radar automático dos agentes, em rodadas curtas ("passos").
+// Cada passo faz pouco trabalho (cabe no limite de tempo do servidor) e é chamado:
+// - pelo job agendado (rota /api/public/agentes-diario), a cada poucos minutos;
+// - pela própria página Agentes, enquanto ela estiver aberta com o radar ligado.
+// Só trabalha para quem ligou o radar, das 8h às 16h (Manaus).
+//
+// Regras do Davi (22/12):
+// - vermelhas vão para "Descartadas" e, passado um dia útil, saem do sistema;
+// - amarelas ficam em "Incluídas" no máximo 2 dias e depois saem;
+// - verdes vão para o agente 2, que deixa as mensagens prontas;
+// - dispensas novas de dias anteriores que não foram analisadas saem da lista.
+// O que sai fica só como registro oculto, para a busca não trazer de novo.
 import { analisarCore, buscarCore, type Db } from "@/lib/agentes-core.server";
 import { cotarOportunidade, preencherNichos } from "@/lib/agente2.server";
 
-const MAX_ANALISES_POR_CICLO = 15;
 export const HORA_INICIO = 8;
 export const HORA_FIM = 16;
+/** Intervalo mínimo entre duas execuções da mesma busca por nicho. */
+const INTERVALO_BUSCA_MIN = 20;
+
+const fmtData = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Manaus",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 
 /** Hora cheia atual em Manaus (UTC-4, sem horário de verão). */
 export function horaManaus(agora = new Date()) {
@@ -26,183 +41,294 @@ export function dentroDoHorario(agora = new Date()) {
   return h >= HORA_INICIO && h <= HORA_FIM;
 }
 
-export interface ResumoCiclo {
+/** Data (AAAA-MM-DD) em Manaus. */
+export const dataManaus = (d: Date | string) => fmtData.format(new Date(d));
+
+function somarDias(data: string, dias: number) {
+  const d = new Date(`${data}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Próximo dia útil (segunda a sexta) depois da data. */
+export function proximoDiaUtil(data: string) {
+  let d = somarDias(data, 1);
+  while ([0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay())) d = somarDias(d, 1);
+  return d;
+}
+
+/** Vermelha descartada sai do sistema depois de passado um dia útil inteiro. */
+export const vermelhaVenceu = (descartadoEm: string, agora = new Date()) =>
+  dataManaus(agora) > proximoDiaUtil(dataManaus(descartadoEm));
+
+/** Amarela fica no máximo 2 dias (o dia em que entrou e o seguinte). */
+export const amarelaVenceu = (incluidaEm: string, agora = new Date()) =>
+  dataManaus(agora) >= somarDias(dataManaus(incluidaEm), 2);
+
+export interface ResumoPasso {
   userId: string;
-  buscas: number;
+  buscou: string | null;
   novas: number;
   analisadas: number;
   verdes: number;
   amarelas: number;
-  vermelhasExcluidas: number;
+  vermelhas: number;
   rascunhos: number;
-  enviadas: number;
+  removidas: number;
+  pendentes: number;
   falhas: string[];
 }
 
-/** Job agendado: roda um ciclo para cada usuário com o radar automático ligado. */
+/** Job agendado: um passo para cada usuário com o radar automático ligado. */
 export async function rodarRadarAutomatico(supabase: Db, agora = new Date()) {
-  if (!dentroDoHorario(agora)) return { foraDoHorario: true, resumos: [] as ResumoCiclo[] };
+  if (!dentroDoHorario(agora)) return { foraDoHorario: true, resumos: [] as ResumoPasso[] };
   const { data: configs, error } = await supabase
     .from("agentes_config")
     .select("user_id")
     .eq("radar_automatico", true);
   if (error) throw new Error(error.message);
-  const resumos: ResumoCiclo[] = [];
+  const resumos: ResumoPasso[] = [];
   for (const c of configs ?? []) {
     try {
-      resumos.push(await rodarCiclo(supabase, c.user_id, "Radar automático"));
+      resumos.push(await rodarPasso(supabase, c.user_id, { orcamentoMs: 22_000, maxAnalises: 2 }));
     } catch (e) {
-      console.error(`[agentes] ciclo falhou para ${c.user_id}:`, e);
+      console.error(`[agentes] passo falhou para ${c.user_id}:`, e);
     }
   }
   return { foraDoHorario: false, resumos };
 }
 
-/** Um ciclo completo para um usuário: busca, analisa, exclui vermelhos e cota verdes. */
-export async function rodarCiclo(
+/**
+ * Um passo curto: limpeza, depois UMA busca por nicho (a mais atrasada, se passou do
+ * intervalo) ou a análise de algumas dispensas novas, e por fim o agente 2 nas verdes.
+ * Para de começar trabalho novo quando o orçamento de tempo acaba.
+ */
+export async function rodarPasso(
   supabase: Db,
   userId: string,
-  origem: string,
-  maxAnalises = MAX_ANALISES_POR_CICLO,
-): Promise<ResumoCiclo> {
-  const r: ResumoCiclo = {
+  opts: { orcamentoMs: number; maxAnalises: number },
+): Promise<ResumoPasso> {
+  const inicio = Date.now();
+  const temTempo = (reserva = 0) => Date.now() - inicio + reserva < opts.orcamentoMs;
+  const r: ResumoPasso = {
     userId,
-    buscas: 0,
+    buscou: null,
     novas: 0,
     analisadas: 0,
     verdes: 0,
     amarelas: 0,
-    vermelhasExcluidas: 0,
+    vermelhas: 0,
     rascunhos: 0,
-    enviadas: 0,
+    removidas: 0,
+    pendentes: 0,
     falhas: [],
   };
 
-  // Agente 1 · busca: roda todas as buscas ativas.
-  const { data: buscas, error } = await supabase
+  r.removidas = await limpar(supabase, userId);
+  await descartarVermelhas(supabase, userId);
+
+  // Agente 1 · busca: a busca ativa mais atrasada, se já passou do intervalo.
+  const limiteBusca = new Date(Date.now() - INTERVALO_BUSCA_MIN * 6e4).toISOString();
+  const { data: buscas } = await supabase
     .from("radar_buscas")
     .select("*")
     .eq("user_id", userId)
-    .eq("ativo", true);
-  if (error) throw new Error(error.message);
-  for (const b of buscas ?? []) {
+    .eq("ativo", true)
+    .or(`ultima_execucao.is.null,ultima_execucao.lt.${limiteBusca}`)
+    .order("ultima_execucao", { ascending: true, nullsFirst: true })
+    .limit(1);
+  const busca = buscas?.[0];
+  if (busca) {
     try {
       const out = await buscarCore(supabase, userId, {
-        buscaId: b.id,
-        termos: b.termos,
-        ufs: b.ufs,
-        valorMinimo: b.valor_minimo,
-        valorMaximo: b.valor_maximo,
+        buscaId: busca.id,
+        termos: busca.termos,
+        ufs: busca.ufs,
+        valorMinimo: busca.valor_minimo,
+        valorMaximo: busca.valor_maximo,
       });
-      r.buscas++;
-      r.novas += out.novas;
+      r.buscou = busca.nome;
+      r.novas = out.novas;
       r.falhas.push(...out.falhas);
     } catch (e) {
-      r.falhas.push(`busca: ${(e as Error).message}`);
+      r.falhas.push(`busca ${busca.nome}: ${(e as Error).message}`);
     }
   }
 
   // Agente 1 · triagem: analisa as novas com prazo mais próximo (e ainda com mais de 24 h).
   const limite = new Date(Date.now() + 24 * 36e5).toISOString();
-  const { data: fila } = await supabase
+  const { data: fila, count } = await supabase
     .from("radar_resultados")
-    .select("id")
+    .select("id", { count: "exact" })
     .eq("user_id", userId)
     .eq("status", "novo")
+    .eq("oculto", false)
     .gt("data_fim_propostas", limite)
     .order("data_fim_propostas", { ascending: true })
-    .limit(maxAnalises);
+    .limit(opts.maxAnalises);
+  r.pendentes = count ?? 0;
   for (const item of fila ?? []) {
+    if (!temTempo(8000)) break;
     try {
       const out = await analisarCore(supabase, userId, { resultadoId: item.id });
       r.analisadas++;
+      r.pendentes--;
       if (out.triagem?.cor === "verde") r.verdes++;
       if (out.triagem?.cor === "amarelo") r.amarelas++;
+      if (out.triagem?.cor === "vermelho") r.vermelhas++;
     } catch (e) {
       r.falhas.push(`análise: ${(e as Error).message}`);
     }
   }
+  if (r.vermelhas) await descartarVermelhas(supabase, userId);
 
-  // Vermelhos do radar saem do site e não voltam nas próximas buscas.
-  r.vermelhasExcluidas = await excluirVermelhas(supabase, userId);
-
-  // Agente 2 · define nichos que faltam e prepara as cotações das verdes.
-  await preencherNichos(supabase, userId);
-  const { data: verdes } = await supabase
-    .from("opportunities")
-    .select("id, dispute_at")
-    .eq("user_id", userId)
-    .eq("triagem_ia", "verde")
-    .is("archived_at", null)
-    .neq("status", "nao_participar");
-  for (const o of verdes ?? []) {
-    if (o.dispute_at && new Date(o.dispute_at).getTime() < Date.now()) continue;
-    const res = await cotarOportunidade(supabase, userId, o.id, origem);
-    r.rascunhos += res.preparadas;
-    r.enviadas += res.enviadas;
-    r.falhas.push(...res.falhas);
+  // Agente 2 · prepara as cotações das verdes que ainda não têm nenhuma.
+  if (temTempo(5000)) {
+    await preencherNichos(supabase, userId);
+    const { data: verdes } = await supabase
+      .from("opportunities")
+      .select("id, dispute_at, cotacoes(id)")
+      .eq("user_id", userId)
+      .eq("triagem_ia", "verde")
+      .is("archived_at", null)
+      .neq("status", "nao_participar");
+    for (const o of verdes ?? []) {
+      if (!temTempo(5000)) break;
+      if ((o.cotacoes as unknown[] | null)?.length) continue;
+      if (o.dispute_at && new Date(o.dispute_at).getTime() < Date.now()) continue;
+      const res = await cotarOportunidade(supabase, userId, o.id, "Radar automático");
+      r.rascunhos += res.preparadas;
+      r.falhas.push(...res.falhas);
+    }
   }
 
   await supabase
     .from("agentes_config")
     .upsert({ user_id: userId, ultima_execucao: new Date().toISOString() }, { onConflict: "user_id" });
 
-  // Agente 3 · registra o resumo do ciclo.
-  const { count: aguardandoEnvio } = await supabase
-    .from("cotacoes")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .eq("status", "rascunho");
-  await supabase.from("agente_eventos").insert({
-    user_id: userId,
-    agente: "validador",
-    acao: "rotina_diaria",
-    descricao:
-      `${origem}: ${r.buscas} buscas, ${r.novas} dispensas novas, ${r.analisadas} analisadas ` +
-      `(${r.verdes} verdes, ${r.amarelas} amarelas), ${r.vermelhasExcluidas} vermelhas excluídas, ` +
-      `${r.rascunhos} mensagens novas prontas. ${aguardandoEnvio ?? 0} mensagens aguardam seu envio.` +
-      (r.falhas.length ? ` ${r.falhas.length} falhas.` : ""),
-    detalhes: { ...r, aguardandoEnvio },
-  });
+  // Agente 3 · registra só os passos que mudaram algo.
+  if (r.buscou || r.analisadas || r.rascunhos || r.removidas) {
+    await supabase.from("agente_eventos").insert({
+      user_id: userId,
+      agente: "validador",
+      acao: "rotina_diaria",
+      descricao:
+        `Radar automático: ` +
+        [
+          r.buscou && `buscou "${r.buscou}" (${r.novas} novas)`,
+          r.analisadas &&
+            `analisou ${r.analisadas} (${r.verdes} verdes, ${r.amarelas} amarelas, ${r.vermelhas} vermelhas)`,
+          r.rascunhos && `${r.rascunhos} mensagens prontas`,
+          r.removidas && `${r.removidas} removidas pela limpeza`,
+        ]
+          .filter(Boolean)
+          .join(", ") +
+        `. Faltam ${r.pendentes} para analisar.` +
+        (r.falhas.length ? ` ${r.falhas.length} falhas.` : ""),
+      detalhes: { ...r },
+    });
+  }
   return r;
 }
 
-/**
- * Exclui as oportunidades vermelhas que o radar trouxe (nunca as cadastradas à mão)
- * e marca a dispensa como descartada, para a busca não trazê-la de novo.
- * Não mexe em oportunidade que já tenha cotação enviada ou respondida.
- */
-export async function excluirVermelhas(supabase: Db, userId: string) {
+/** Vermelhas trazidas pelo radar vão para "Descartadas" (a oportunidade fica até a limpeza). */
+export async function descartarVermelhas(supabase: Db, userId: string) {
   const { data: vermelhas } = await supabase
     .from("opportunities")
-    .select("id, number, agency, pncp_id")
+    .select("pncp_id")
     .eq("user_id", userId)
     .eq("origem", "radar_pncp")
-    .eq("triagem_ia", "vermelho");
-  let excluidas = 0;
-  for (const o of vermelhas ?? []) {
-    const { count } = await supabase
-      .from("cotacoes")
-      .select("id", { count: "exact", head: true })
-      .eq("opportunity_id", o.id)
-      .neq("status", "rascunho");
-    if (count) continue;
+    .eq("triagem_ia", "vermelho")
+    .not("pncp_id", "is", null);
+  const ids = (vermelhas ?? []).map((v) => v.pncp_id as string);
+  if (!ids.length) return;
+  await supabase
+    .from("radar_resultados")
+    .update({ status: "descartado", descartado_em: new Date().toISOString() })
+    .eq("user_id", userId)
+    .eq("status", "importado")
+    .in("numero_controle_pncp", ids);
+}
+
+async function temCotacaoEnviada(supabase: Db, opportunityId: string) {
+  const { count } = await supabase
+    .from("cotacoes")
+    .select("id", { count: "exact", head: true })
+    .eq("opportunity_id", opportunityId)
+    .neq("status", "rascunho");
+  return !!count;
+}
+
+/**
+ * Limpeza: tira da lista as novas de dias anteriores, exclui as vermelhas descartadas há
+ * mais de um dia útil e as amarelas com mais de 2 dias. Só mexe no que veio do radar e
+ * ainda não foi trabalhado (sem cotação enviada; amarela ainda "em análise").
+ */
+export async function limpar(supabase: Db, userId: string, agora = new Date()) {
+  const hoje = dataManaus(agora);
+  let removidas = 0;
+
+  // Novas de dias anteriores que ninguém analisou.
+  const inicioHoje = new Date(`${hoje}T04:00:00Z`).toISOString(); // 00:00 em Manaus
+  const { data: velhas } = await supabase
+    .from("radar_resultados")
+    .update({ status: "descartado", descartado_em: agora.toISOString(), oculto: true })
+    .eq("user_id", userId)
+    .eq("status", "novo")
+    .eq("oculto", false)
+    .lt("created_at", inicioHoje)
+    .select("id");
+  removidas += velhas?.length ?? 0;
+
+  // Resultados descartados (vermelhas ou descartadas à mão) com mais de um dia útil.
+  const { data: descartadas } = await supabase
+    .from("radar_resultados")
+    .select("id, opportunity_id, descartado_em, updated_at")
+    .eq("user_id", userId)
+    .eq("status", "descartado")
+    .eq("oculto", false);
+  for (const d of descartadas ?? []) {
+    if (!vermelhaVenceu(d.descartado_em ?? d.updated_at, agora)) continue;
+    if (d.opportunity_id) {
+      if (await temCotacaoEnviada(supabase, d.opportunity_id)) continue;
+      await supabase
+        .from("opportunities")
+        .delete()
+        .eq("id", d.opportunity_id)
+        .eq("origem", "radar_pncp")
+        .eq("triagem_ia", "vermelho");
+    }
+    await supabase.from("radar_resultados").update({ oculto: true }).eq("id", d.id);
+    removidas++;
+  }
+
+  // Amarelas incluídas há 2 dias ou mais que continuam só "em análise".
+  const { data: amarelas } = await supabase
+    .from("opportunities")
+    .select("id, created_at, pncp_id, number, agency")
+    .eq("user_id", userId)
+    .eq("origem", "radar_pncp")
+    .eq("triagem_ia", "amarelo")
+    .eq("status", "analise");
+  for (const o of amarelas ?? []) {
+    if (!amarelaVenceu(o.created_at, agora)) continue;
+    if (await temCotacaoEnviada(supabase, o.id)) continue;
     if (o.pncp_id)
       await supabase
         .from("radar_resultados")
-        .update({ status: "descartado" })
+        .update({ status: "descartado", descartado_em: agora.toISOString(), oculto: true })
         .eq("user_id", userId)
         .eq("numero_controle_pncp", o.pncp_id);
     const { error } = await supabase.from("opportunities").delete().eq("id", o.id);
-    if (error) continue;
-    excluidas++;
+    if (!error) removidas++;
+  }
+
+  if (removidas)
     await supabase.from("agente_eventos").insert({
       user_id: userId,
       agente: "radar",
-      acao: "excluiu_vermelha",
-      descricao: `Excluiu a dispensa ${o.number} (${o.agency}) por estar vermelha.`,
-      detalhes: { pncp: o.pncp_id },
+      acao: "limpeza",
+      descricao: `Limpeza do radar: ${removidas} dispensas saíram da lista (novas de dias anteriores, vermelhas após um dia útil e amarelas após 2 dias).`,
     });
-  }
-  return excluidas;
+  return removidas;
 }

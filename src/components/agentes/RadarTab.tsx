@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink, Loader2, Pause, Pencil, Play, Plus, Radar, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useNicheCatalog } from "@/components/NicheFields";
@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useUserId } from "@/hooks/use-user";
 import { supabase } from "@/integrations/supabase/client";
-import { radarAnalisar, radarAutomaticoDefinir, radarBuscar, radarCicloAgora } from "@/lib/agentes.functions";
+import { radarAnalisar, radarAutomaticoDefinir, radarBuscar, radarPasso } from "@/lib/agentes.functions";
 import type { RadarBusca } from "@/lib/agentes";
 import { brl, dateTimeBR, TRAFFIC, type TrafficKey } from "@/lib/domain";
 import { linkPncp } from "@/lib/pncp";
@@ -33,26 +33,60 @@ export function RadarTab({ data }: { data: AgentData }) {
   const buscar = useServerFn(radarBuscar);
   const analisar = useServerFn(radarAnalisar);
   const definirAutomatico = useServerFn(radarAutomaticoDefinir);
-  const cicloAgora = useServerFn(radarCicloAgora);
+  const passo = useServerFn(radarPasso);
   const [ligando, setLigando] = useState(false);
+  const [girando, setGirando] = useState<string | null>(null);
   const automatico = !!data.config?.radar_automatico;
+
+  // Com o radar ligado e a página aberta, roda passos curtos em sequência (8h às 16h).
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  useEffect(() => {
+    if (!automatico) {
+      setGirando(null);
+      return;
+    }
+    let ativo = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const rodar = async () => {
+      if (!ativo) return;
+      let espera = 15_000;
+      try {
+        setGirando("Procurando e analisando…");
+        const r = await passo();
+        if (r.foraDoHorario) {
+          setGirando("Fora do horário (8h às 16h de Manaus). Volta sozinho no próximo dia útil.");
+          espera = 5 * 60_000;
+        } else {
+          const feito = [
+            r.buscou && `buscou "${r.buscou}" (${r.novas} novas)`,
+            r.analisadas && `analisou ${r.analisadas}`,
+            r.rascunhos && `${r.rascunhos} mensagens prontas`,
+          ].filter(Boolean);
+          setGirando(
+            `${feito.length ? `Última rodada: ${feito.join(", ")}. ` : ""}Faltam ${r.pendentes} para analisar.`,
+          );
+          if (!feito.length && !r.pendentes) espera = 60_000;
+        }
+        refreshRef.current();
+      } catch (e) {
+        setGirando(`Rodada falhou: ${(e as Error).message}. Tentando de novo em 1 minuto.`);
+        espera = 60_000;
+      }
+      if (ativo) timer = setTimeout(rodar, espera);
+    };
+    void rodar();
+    return () => {
+      ativo = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [automatico, passo]);
 
   const alternarAutomatico = async () => {
     setLigando(true);
     try {
       await definirAutomatico({ data: { ligado: !automatico } });
-      refresh();
-      if (automatico) {
-        toast.success("Radar automático parado.");
-        return;
-      }
-      toast.success("Radar automático iniciado. Rodando a primeira busca agora…");
-      const r = await cicloAgora();
-      toast.success(
-        `Primeira rodada: ${r.novas} dispensas novas, ${r.analisadas} analisadas (${r.verdes} verdes, ${r.amarelas} amarelas), ` +
-          `${r.vermelhasExcluidas} vermelhas excluídas, ${r.rascunhos} mensagens prontas.`,
-      );
-      if (r.falhas.length) toast.warning(`Algumas etapas falharam: ${r.falhas.slice(0, 3).join("; ")}`);
+      toast.success(automatico ? "Radar automático parado." : "Radar automático iniciado.");
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -69,8 +103,11 @@ export function RadarTab({ data }: { data: AgentData }) {
 
   const nichoNome = (id: string | null) => catalog.data?.niches.find((n) => n.id === id)?.nome ?? null;
   const oppById = useMemo(() => new Map(data.opportunities.map((o) => [o.id, o])), [data.opportunities]);
-  const resultados = data.resultados.filter((r) => r.status === filtro);
-  const contagem = (s: string) => data.resultados.filter((r) => r.status === s).length;
+  const visiveis = data.resultados.filter((r) => !r.oculto);
+  const resultados = visiveis
+    .filter((r) => r.status === filtro)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const contagem = (s: string) => visiveis.filter((r) => r.status === s).length;
 
   const save = useMutation({
     mutationFn: async () => {
@@ -159,12 +196,12 @@ export function RadarTab({ data }: { data: AgentData }) {
   };
 
   const analisarVarios = async () => {
-    const fila = data.resultados.filter((r) => r.status === "novo").slice(0, 10);
+    const fila = visiveis.filter((r) => r.status === "novo").slice(0, 10);
     for (const r of fila) await analisarUm(r.id);
   };
 
   const descartar = async (id: string) => {
-    const { error } = await supabase.from("radar_resultados").update({ status: "descartado" }).eq("id", id);
+    const { error } = await supabase.from("radar_resultados").update({ status: "descartado", descartado_em: new Date().toISOString() }).eq("id", id);
     if (error) toast.error(error.message);
     refresh();
   };
@@ -196,10 +233,16 @@ export function RadarTab({ data }: { data: AgentData }) {
             <Badge variant={automatico ? "default" : "outline"}>{automatico ? "ligado" : "desligado"}</Badge>
           </h2>
           <p className="text-sm text-muted-foreground">
-            Depois do Iniciar, o agente busca no PNCP a cada hora, das 8h às 16h (Manaus), e analisa sozinho as dispensas
-            novas. Vermelhas são excluídas, amarelas ficam aqui para você analisar e verdes vão para o agente 2, que deixa
-            as mensagens aos fornecedores prontas.
+            Depois do Iniciar, o agente gira das 8h às 16h (Manaus): roda as buscas por nicho sem parar e analisa sozinho
+            as dispensas novas. Vermelhas vão para Descartadas e saem do sistema depois de um dia útil; amarelas ficam em
+            Incluídas por até 2 dias; verdes vão para o agente 2, que deixa as mensagens aos fornecedores prontas. Novas
+            que não foram analisadas saem da lista no dia seguinte.
           </p>
+          {automatico && girando && (
+            <p className="flex items-center gap-2 text-xs text-primary">
+              <Loader2 className="size-3 animate-spin" /> {girando}
+            </p>
+          )}
           {data.config?.ultima_execucao && (
             <p className="text-xs text-muted-foreground">Última rodada: {dateTimeBR(data.config.ultima_execucao)}</p>
           )}
@@ -308,6 +351,7 @@ export function RadarTab({ data }: { data: AgentData }) {
             <table className="w-full text-sm">
               <thead className="text-left text-xs uppercase text-muted-foreground">
                 <tr className="border-b">
+                  <th className="py-2 pr-3">Encontrada em</th>
                   <th className="py-2 pr-3">Objeto</th>
                   <th className="py-2 pr-3">Órgão</th>
                   <th className="py-2 pr-3">Valor estimado</th>
@@ -322,6 +366,7 @@ export function RadarTab({ data }: { data: AgentData }) {
                   const cor = opp?.triagem_ia as TrafficKey | undefined;
                   return (
                     <tr key={r.id} className="border-b align-top">
+                      <td className="py-2 pr-3 whitespace-nowrap text-xs">{dateTimeBR(r.created_at)}</td>
                       <td className="max-w-md py-2 pr-3">
                         <p className="font-medium">{r.titulo}</p>
                         <p className="line-clamp-2 text-xs text-muted-foreground">{r.objeto}</p>
