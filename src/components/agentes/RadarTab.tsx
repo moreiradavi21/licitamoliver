@@ -122,7 +122,13 @@ export function RadarTab({ data }: { data: AgentData }) {
         },
       });
       toast.success(`${b.nome}: ${r.encontradas} dispensas abertas, ${r.novas} novas.`);
-      if (r.falhas.length) toast.warning(`Alguns termos falharam: ${r.falhas.join("; ")}`);
+      if (r.resgate) {
+        const sin = Object.entries(r.resgate.porSinonimo).map(([t, s]) => `"${t}" → ${s.join(", ")}`);
+        const ok = [...r.resgate.repetidos, ...sin];
+        if (ok.length)
+          toast.info(`Agente 4 refez as buscas que o PNCP derrubou: ${ok.join("; ")}.`);
+      }
+      if (r.falhas.length) toast.warning(`Nem o agente 4 conseguiu pesquisar: ${r.falhas.join("; ")}`);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {

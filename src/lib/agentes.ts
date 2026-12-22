@@ -25,6 +25,7 @@ export const AGENTES = {
   radar: { nome: "Agente 1 · Radar PNCP", curto: "Radar" },
   fornecedores: { nome: "Agente 2 · Fornecedores", curto: "Fornecedores" },
   validador: { nome: "Agente 3 · Validação", curto: "Validação" },
+  resgate: { nome: "Agente 4 · Resgate de buscas", curto: "Resgate" },
 } as const;
 
 /** Só dígitos, com DDI 55 quando faltar. */
