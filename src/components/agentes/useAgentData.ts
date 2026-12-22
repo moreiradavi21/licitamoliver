@@ -8,7 +8,7 @@ export function useAgentData() {
   return useQuery({
     queryKey: AGENT_DATA_KEY,
     queryFn: async () => {
-      const [buscas, resultados, opps, suppliers, links, cotacoes, precos, eventos, settings, profile] = await Promise.all([
+      const [buscas, resultados, opps, suppliers, links, cotacoes, precos, eventos, settings, profile, config] = await Promise.all([
         supabase.from("radar_buscas").select("*").order("created_at"),
         supabase.from("radar_resultados").select("*").order("data_fim_propostas", { ascending: true }).limit(500),
         supabase.from("opportunities").select("*").not("triagem_ia", "is", null).is("archived_at", null).order("dispute_at", { ascending: true }),
@@ -19,6 +19,7 @@ export function useAgentData() {
         supabase.from("agente_eventos").select("*").order("created_at", { ascending: false }).limit(300),
         supabase.from("settings").select("*").maybeSingle(),
         supabase.from("profiles").select("company").maybeSingle(),
+        supabase.from("agentes_config").select("*").maybeSingle(),
       ]);
       for (const r of [buscas, resultados, opps, suppliers, links, cotacoes, precos, eventos]) if (r.error) throw r.error;
       const oppIds = (opps.data ?? []).map((o) => o.id);
@@ -39,6 +40,8 @@ export function useAgentData() {
         minMargin: Number(settings.data?.min_margin ?? 8),
         goodMargin: Number(settings.data?.good_margin ?? 15),
         empresa: profile.data?.company ?? null,
+        // Se a tabela ainda não existir (migração pendente), o radar aparece desligado.
+        config: config.error ? null : config.data,
       };
     },
   });

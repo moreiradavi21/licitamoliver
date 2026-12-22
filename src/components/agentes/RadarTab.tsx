@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { ExternalLink, Loader2, Pencil, Play, Plus, Radar, Sparkles, Trash2, X } from "lucide-react";
+import { ExternalLink, Loader2, Pause, Pencil, Play, Plus, Radar, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useNicheCatalog } from "@/components/NicheFields";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useUserId } from "@/hooks/use-user";
 import { supabase } from "@/integrations/supabase/client";
-import { radarAnalisar, radarBuscar } from "@/lib/agentes.functions";
+import { radarAnalisar, radarAutomaticoDefinir, radarBuscar, radarCicloAgora } from "@/lib/agentes.functions";
 import type { RadarBusca } from "@/lib/agentes";
 import { brl, dateTimeBR, TRAFFIC, type TrafficKey } from "@/lib/domain";
 import { linkPncp } from "@/lib/pncp";
@@ -32,6 +32,34 @@ export function RadarTab({ data }: { data: AgentData }) {
   const catalog = useNicheCatalog();
   const buscar = useServerFn(radarBuscar);
   const analisar = useServerFn(radarAnalisar);
+  const definirAutomatico = useServerFn(radarAutomaticoDefinir);
+  const cicloAgora = useServerFn(radarCicloAgora);
+  const [ligando, setLigando] = useState(false);
+  const automatico = !!data.config?.radar_automatico;
+
+  const alternarAutomatico = async () => {
+    setLigando(true);
+    try {
+      await definirAutomatico({ data: { ligado: !automatico } });
+      refresh();
+      if (automatico) {
+        toast.success("Radar automático parado.");
+        return;
+      }
+      toast.success("Radar automático iniciado. Rodando a primeira busca agora…");
+      const r = await cicloAgora();
+      toast.success(
+        `Primeira rodada: ${r.novas} dispensas novas, ${r.analisadas} analisadas (${r.verdes} verdes, ${r.amarelas} amarelas), ` +
+          `${r.vermelhasExcluidas} vermelhas excluídas, ${r.rascunhos} mensagens prontas.`,
+      );
+      if (r.falhas.length) toast.warning(`Algumas etapas falharam: ${r.falhas.slice(0, 3).join("; ")}`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setLigando(false);
+      refresh();
+    }
+  };
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -155,6 +183,33 @@ export function RadarTab({ data }: { data: AgentData }) {
 
   return (
     <div className="space-y-6">
+      <section className="panel flex flex-wrap items-center justify-between gap-3 p-5">
+        <div className="space-y-1">
+          <h2 className="flex items-center gap-2 font-semibold">
+            Radar automático
+            <Badge variant={automatico ? "default" : "outline"}>{automatico ? "ligado" : "desligado"}</Badge>
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Depois do Iniciar, o agente busca no PNCP a cada hora, das 8h às 16h (Manaus), e analisa sozinho as dispensas
+            novas. Vermelhas são excluídas, amarelas ficam aqui para você analisar e verdes vão para o agente 2, que deixa
+            as mensagens aos fornecedores prontas.
+          </p>
+          {data.config?.ultima_execucao && (
+            <p className="text-xs text-muted-foreground">Última rodada: {dateTimeBR(data.config.ultima_execucao)}</p>
+          )}
+        </div>
+        <Button onClick={alternarAutomatico} disabled={ligando} variant={automatico ? "outline" : "default"}>
+          {ligando ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : automatico ? (
+            <Pause className="size-4" />
+          ) : (
+            <Play className="size-4" />
+          )}{" "}
+          {automatico ? "Parar" : "Iniciar"}
+        </Button>
+      </section>
+
       <section className="panel space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

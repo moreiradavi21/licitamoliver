@@ -5,7 +5,8 @@ type CronRequest = Request & {
   waitUntil?: (promise: Promise<unknown>) => void;
 };
 
-// Rotina diária dos agentes. Chamada pelo job agendado do Lovable com o LOVABLE_CRON_SECRET.
+// Radar automático dos agentes. Chamado a cada hora pelo job agendado do Lovable com o
+// LOVABLE_CRON_SECRET; só trabalha das 8h às 16h (Manaus) para quem clicou em "Iniciar".
 export const Route = createFileRoute("/api/public/agentes-diario")({
   server: {
     handlers: {
@@ -15,9 +16,13 @@ export const Route = createFileRoute("/api/public/agentes-diario")({
 
         const execution = (async () => {
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-          const { rodarRotinaDiaria } = await import("@/lib/agentes-diario.server");
-          const resumos = await rodarRotinaDiaria(supabaseAdmin);
-          console.log(`[agentes-diario] Rotina concluída para ${resumos.length} usuário(s).`);
+          const { rodarRadarAutomatico } = await import("@/lib/agentes-diario.server");
+          const out = await rodarRadarAutomatico(supabaseAdmin);
+          console.log(
+            out.foraDoHorario
+              ? "[agentes-diario] Fora do horário (8h às 16h de Manaus): nada a fazer."
+              : `[agentes-diario] Ciclo concluído para ${out.resumos.length} usuário(s).`,
+          );
         })().catch((error: unknown) => {
           console.error("[agentes-diario] Falha na rotina em segundo plano:", error);
         });

@@ -46,3 +46,36 @@ export const whatsappStatus = createServerFn({ method: "GET" })
     const cfg = whatsappConfig();
     return { configurado: !!cfg, provedor: cfg?.provider ?? null };
   });
+
+// Radar automático: liga ou desliga (botão Iniciar/Parar na página Agentes)
+export const radarAutomaticoDefinir = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) => z.object({ ligado: z.boolean() }).parse(data))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.from("agentes_config").upsert(
+      {
+        user_id: context.userId,
+        radar_automatico: data.ligado,
+        ...(data.ligado ? { iniciado_em: new Date().toISOString() } : {}),
+      },
+      { onConflict: "user_id" },
+    );
+    if (error) throw new Error(error.message);
+    await context.supabase.from("agente_eventos").insert({
+      user_id: context.userId,
+      agente: "radar",
+      acao: data.ligado ? "radar_iniciado" : "radar_parado",
+      descricao: data.ligado
+        ? "Radar automático iniciado: busca e análise a cada hora, das 8h às 16h (Manaus)."
+        : "Radar automático parado.",
+    });
+    return { ligado: data.ligado };
+  });
+
+// Radar automático: roda um ciclo agora (logo depois do Iniciar), com menos análises
+export const radarCicloAgora = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { rodarCiclo } = await import("@/lib/agentes-diario.server");
+    return rodarCiclo(context.supabase, context.userId, "Radar automático (início)", 5);
+  });
