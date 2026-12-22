@@ -1,0 +1,1 @@
+-- Aplica a migração pendente 0005_agente4_resgate sem alterar seu conteúdo.
