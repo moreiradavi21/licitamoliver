@@ -7,7 +7,7 @@
 // Regras do Davi (22/12):
 // - vermelhas vão para "Descartadas" e, passado um dia útil, saem do sistema;
 // - amarelas ficam em "Incluídas" no máximo 2 dias e depois saem;
-// - verdes vão para o agente 2, que deixa as mensagens prontas;
+// - verdes vão para o agente 3 (Fornecedores), que deixa as mensagens prontas;
 // - dispensas novas de dias anteriores que não foram analisadas saem da lista.
 // O que sai fica só como registro oculto, para a busca não trazer de novo.
 import { analisarCore, buscarCore, type Db } from "@/lib/agentes-core.server";
@@ -100,13 +100,13 @@ export async function rodarRadarAutomatico(supabase: Db, agora = new Date()) {
 
 /**
  * Um passo curto: limpeza, depois UMA busca por nicho (a mais atrasada, se passou do
- * intervalo) ou a análise de algumas dispensas novas, e por fim o agente 2 nas verdes.
+ * intervalo), a análise de algumas dispensas novas (agente 2) e o agente 3 nas verdes.
  * Para de começar trabalho novo quando o orçamento de tempo acaba.
  */
 export async function rodarPasso(
   supabase: Db,
   userId: string,
-  opts: { orcamentoMs: number; maxAnalises: number },
+  opts: { orcamentoMs: number; maxAnalises: number; buscar?: boolean },
 ): Promise<ResumoPasso> {
   const inicio = Date.now();
   const temTempo = (reserva = 0) => Date.now() - inicio + reserva < opts.orcamentoMs;
@@ -128,6 +128,7 @@ export async function rodarPasso(
   await descartarVermelhas(supabase, userId);
 
   // Agente 1 · busca: a busca ativa mais atrasada, se já passou do intervalo.
+  const buscar = opts.buscar ?? true;
   const limiteBusca = new Date(Date.now() - INTERVALO_BUSCA_MIN * 6e4).toISOString();
   const { data: buscas } = await supabase
     .from("radar_buscas")
@@ -137,7 +138,7 @@ export async function rodarPasso(
     .or(`ultima_execucao.is.null,ultima_execucao.lt.${limiteBusca}`)
     .order("ultima_execucao", { ascending: true, nullsFirst: true })
     .limit(1);
-  const busca = buscas?.[0];
+  const busca = buscar ? buscas?.[0] : undefined;
   if (busca) {
     try {
       const out = await buscarCore(supabase, userId, {
@@ -155,8 +156,8 @@ export async function rodarPasso(
     }
   }
 
-  // Agente 1 · triagem: analisa as novas com prazo mais próximo (e ainda com mais de 24 h).
-  const limite = new Date(Date.now() + 24 * 36e5).toISOString();
+  // Agente 2 · Análise: analisa as novas, a de prazo mais próximo primeiro.
+  const limite = new Date().toISOString();
   const { data: fila, count } = await supabase
     .from("radar_resultados")
     .select("id", { count: "exact" })
@@ -182,7 +183,7 @@ export async function rodarPasso(
   }
   if (r.vermelhas) await descartarVermelhas(supabase, userId);
 
-  // Agente 2 · prepara as cotações das verdes que ainda não têm nenhuma.
+  // Agente 3 · Fornecedores: prepara as cotações das verdes que ainda não têm nenhuma.
   if (temTempo(5000)) {
     await preencherNichos(supabase, userId);
     const { data: verdes } = await supabase
@@ -206,7 +207,7 @@ export async function rodarPasso(
     .from("agentes_config")
     .upsert({ user_id: userId, ultima_execucao: new Date().toISOString() }, { onConflict: "user_id" });
 
-  // Agente 3 · registra só os passos que mudaram algo.
+  // Agente 4 · Validação: registra só os passos que mudaram algo.
   if (r.buscou || r.analisadas || r.rascunhos || r.removidas) {
     await supabase.from("agente_eventos").insert({
       user_id: userId,

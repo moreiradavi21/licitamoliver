@@ -23,7 +23,7 @@ function AgentesPage() {
     <>
       <PageHeader
         title="Agentes"
-        subtitle="1 · acha dispensas no PNCP e classifica · 2 · cota com fornecedores pelo WhatsApp · 3 · confere tudo e te informa · 4 · refaz com sinônimos as buscas que o PNCP derruba."
+        subtitle="1 · Radar: acha dispensas no PNCP · 2 · Análise: lê e classifica sozinho tudo o que cai em Dispensas encontradas · 3 · Fornecedores: prepara as cotações das verdes · 4 · Validação: confere tudo e te informa · 5 · Resgate: refaz com sinônimos as buscas que o PNCP derruba."
       />
       {isLoading && <p className="text-sm text-muted-foreground">Carregando…</p>}
       {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
@@ -31,13 +31,13 @@ function AgentesPage() {
         <Tabs defaultValue="radar" className="space-y-4">
           <TabsList>
             <TabsTrigger value="radar">
-              <Radar className="mr-2 size-4" /> 1 · Radar PNCP
+              <Radar className="mr-2 size-4" /> 1 · Radar PNCP e 2 · Análise
             </TabsTrigger>
             <TabsTrigger value="fornecedores">
-              <Truck className="mr-2 size-4" /> 2 · Fornecedores
+              <Truck className="mr-2 size-4" /> 3 · Fornecedores
             </TabsTrigger>
             <TabsTrigger value="validacao">
-              <ShieldCheck className="mr-2 size-4" /> 3 · Validação
+              <ShieldCheck className="mr-2 size-4" /> 4 · Validação
             </TabsTrigger>
           </TabsList>
           <TabsContent value="radar">

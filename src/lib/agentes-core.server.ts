@@ -76,7 +76,7 @@ export async function buscarCore(supabase: Db, userId: string, data: BuscarInput
     }
   }
 
-  // Agente 4 · resgate: refaz os termos que falharam e tenta sinônimos.
+  // Agente 5 · resgate: refaz os termos que falharam e tenta sinônimos.
   let resgate: Awaited<ReturnType<typeof import("@/lib/agente4.server").resgatarTermos>> | null = null;
   if (termosFalhos.length) {
     const { resgatarTermos } = await import("@/lib/agente4.server");
@@ -125,7 +125,7 @@ export async function buscarCore(supabase: Db, userId: string, data: BuscarInput
 }
 
 // ---------------------------------------------------------------------------
-// Agente 1 · Análise: lê TR/aviso no PNCP, cria a oportunidade e faz a triagem
+// Agente 2 · Análise: lê TR/aviso no PNCP, cria a oportunidade e faz a triagem
 // ---------------------------------------------------------------------------
 
 const TRIAGEM_PROMPT = `Você é um analista sênior de licitações públicas brasileiras (Lei 14.133/2021) de uma empresa revendedora de materiais (eletrônicos, informática, celulares, acessórios, ferragens, expediente).
@@ -377,7 +377,7 @@ export async function analisarCore(supabase: Db, userId: string, data: AnalisarI
 
   await supabase.from("agente_eventos").insert({
     user_id: userId,
-    agente: "radar",
+    agente: "analise",
     acao: "triagem",
     descricao: `Analisou a dispensa ${compra.numeroCompra}/${compra.anoCompra} (${res.orgao_nome}) e classificou como ${cor}.`,
     opportunity_id: opp.id,

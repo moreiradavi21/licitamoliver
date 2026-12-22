@@ -25,10 +25,18 @@ async function carregarCatalogo(supabase: Db, userId: string) {
   return { niches: niches.data ?? [], subniches: subniches.data ?? [], micros: micros.data ?? [] };
 }
 
-/** Pede à IA para escolher um nicho da lista. Devolve o id ou null. */
-async function nichoPorIA(texto: string, cat: Awaited<ReturnType<typeof carregarCatalogo>>) {
+/**
+ * Pede à IA para escolher um nicho da lista. Se nenhum servir (ou a lista estiver vazia),
+ * a IA sugere um nome curto de nicho novo, que é criado. Devolve o id ou null.
+ */
+async function nichoPorIA(
+  supabase: Db,
+  userId: string,
+  texto: string,
+  cat: Awaited<ReturnType<typeof carregarCatalogo>>,
+) {
   const apiKey = process.env["LOVABLE_API_KEY"];
-  if (!apiKey || !cat.niches.length) return null;
+  if (!apiKey) return null;
   const opcoes = cat.niches.map((n) => ({
     nicho: n.nome,
     subnichos: cat.subniches.filter((s) => s.nicho_id === n.id).map((s) => s.nome),
@@ -42,7 +50,8 @@ async function nichoPorIA(texto: string, cat: Awaited<ReturnType<typeof carregar
         {
           role: "system",
           content:
-            'Classifique a compra pública em um dos nichos da lista. Responda SOMENTE com JSON {"nicho":"nome exato ou vazio","subnicho":"nome exato ou vazio"}. Use vazio se nenhum servir.',
+            'Classifique a compra pública em um dos nichos de revenda da lista. Responda SOMENTE com JSON {"nicho":"nome exato ou vazio","subnicho":"nome exato ou vazio","novo_nicho":"nome curto ou vazio"}. ' +
+            'Se nenhum nicho da lista servir, deixe "nicho" vazio e sugira em "novo_nicho" um nome curto e genérico de segmento (1 a 3 palavras, ex.: "Informática", "Material de construção", "Artigos esportivos").',
         },
         {
           role: "user",
@@ -60,17 +69,31 @@ async function nichoPorIA(texto: string, cat: Awaited<ReturnType<typeof carregar
     const parsed = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as {
       nicho?: string;
       subnicho?: string;
+      novo_nicho?: string;
     };
-    const n = cat.niches.find(
-      (x) => x.nome.toLowerCase() === (parsed.nicho ?? "").trim().toLowerCase(),
-    );
+    const igual = (a: string, b: string | undefined) =>
+      a.trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+    let n = cat.niches.find((x) => igual(x.nome, parsed.nicho));
+    // Nicho novo sugerido: reaproveita se já existir com o mesmo nome, senão cria.
+    const novo = (parsed.novo_nicho ?? "").trim().slice(0, 60);
+    if (!n && novo.length >= 3) {
+      n = cat.niches.find((x) => igual(x.nome, novo));
+      if (!n) {
+        const { data: criado } = await supabase
+          .from("nichos")
+          .insert({ user_id: userId, nome: novo })
+          .select("id, nome")
+          .single();
+        if (criado) {
+          cat.niches.push(criado);
+          n = criado;
+        }
+      }
+    }
     if (!n) return null;
-    const s = cat.subniches.find(
-      (x) =>
-        x.nicho_id === n.id &&
-        x.nome.toLowerCase() === (parsed.subnicho ?? "").trim().toLowerCase(),
-    );
-    return { nicho_id: n.id, subnicho_id: s?.id ?? null };
+    const nichoId = n.id;
+    const s = cat.subniches.find((x) => x.nicho_id === nichoId && igual(x.nome, parsed.subnicho));
+    return { nicho_id: nichoId, subnicho_id: s?.id ?? null };
   } catch {
     return null;
   }
@@ -120,7 +143,7 @@ export async function preencherNichos(supabase: Db, userId: string, opportunityI
       ]
         .filter(Boolean)
         .join(" \n ");
-      escolha = inferirNichoPorTexto(texto, cat) ?? (await nichoPorIA(texto, cat));
+      escolha = inferirNichoPorTexto(texto, cat) ?? (await nichoPorIA(supabase, userId, texto, cat));
     }
     if (!escolha) continue;
     const { error } = await supabase
@@ -235,8 +258,8 @@ export async function cotarOportunidade(
       aviso: internet
         ? "Não achei fornecedores com WhatsApp para este produto, nem na base nem na internet."
         : o.nicho_id
-          ? "Nenhum fornecedor com WhatsApp no nicho desta dispensa, e a busca na internet ainda não foi configurada (GOOGLE_PLACES_API_KEY)."
-          : "Dispensa sem nicho e busca na internet não configurada (GOOGLE_PLACES_API_KEY).",
+          ? "Ainda não há fornecedores com WhatsApp neste nicho. A busca na internet é feita pela rotina diária no seu navegador (ou cadastre fornecedores no nicho e clique de novo)."
+          : "Não consegui definir o nicho desta dispensa. Escolha ou crie o nicho abaixo; a busca na internet é feita pela rotina diária no seu navegador.",
     };
   }
 
